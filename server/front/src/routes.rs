@@ -169,14 +169,12 @@ async fn method_not_allowed(
         return response;
     }
     let (guard, chrome) = opened(&app, &headers, "/").await;
-    render(
+    said(
         &guard,
+        &chrome,
         StatusCode::METHOD_NOT_ALLOWED,
-        html::message(
-            &chrome,
-            "Wrong door",
-            "This address does not answer to that method.",
-        ),
+        "Wrong door",
+        "This address does not answer to that method.",
     )
 }
 
@@ -194,11 +192,7 @@ async fn stylesheet() -> impl IntoResponse {
 async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/").await;
     match app.api().sections().await {
-        Ok(sections) => render(
-            &guard,
-            StatusCode::OK,
-            html::page(&chrome, "Sections", &html::section_list(&sections)),
-        ),
+        Ok(sections) => shown(&guard, &chrome, "Sections", &html::section_list(&sections)),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
@@ -223,21 +217,20 @@ async fn section(
             return unavailable(&guard, &chrome, &error);
         }
     }) else {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such section",
-                "This board has no section at that address.",
-            ),
+            "No such section",
+            "This board has no section at that address.",
         );
     };
     match app.api().topics(&slug, number).await {
-        Ok(topics) => render(
+        Ok(topics) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(&chrome, &board.title, &html::topic_list(&board, &topics)),
+            &chrome,
+            &board.title,
+            &html::topic_list(&board, &topics),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
@@ -259,14 +252,12 @@ async fn topic(
             return unavailable(&guard, &chrome, &error);
         }
     }) else {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such subject",
-                "This board has no subject at that address.",
-            ),
+            "No such subject",
+            "This board has no subject at that address.",
         );
     };
     let holding = session.is_some();
@@ -299,27 +290,24 @@ async fn topic(
                     remark_reactions.insert(remark.id.clone(), found);
                 }
             }
-            render(
+            shown(
                 &guard,
-                StatusCode::OK,
-                html::page(
-                    &chrome,
-                    &subject.title,
-                    &html::subject_page(
-                        &subject,
-                        &comments,
-                        &html::SubjectView {
-                            holding,
-                            standing: chrome.standing().map(str::to_owned),
-                            writer: chrome.account_name() == Some(subject.author_username.as_str()),
-                            token: guard.token().to_owned(),
-                            groups,
-                            pictures,
-                            poll,
-                            reactions,
-                            remark_reactions,
-                        },
-                    ),
+                &chrome,
+                &subject.title,
+                &html::subject_page(
+                    &subject,
+                    &comments,
+                    &html::SubjectView {
+                        holding,
+                        standing: chrome.standing().map(str::to_owned),
+                        writer: chrome.account_name() == Some(subject.author_username.as_str()),
+                        token: guard.token().to_owned(),
+                        groups,
+                        pictures,
+                        poll,
+                        reactions,
+                        remark_reactions,
+                    },
                 ),
             )
         }
@@ -390,10 +378,12 @@ async fn holding(
 fn settled<T>(holding: &Holding, title: &str, outcome: Result<T, client::ClientError>) -> Response {
     match outcome {
         Ok(_) => went(&holding.guard, &None, &holding.address),
-        Err(error) => render(
+        Err(error) => said(
             &holding.guard,
+            &holding.chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&holding.chrome, title, &error.to_string()),
+            title,
+            &error.to_string(),
         ),
     }
 }
@@ -508,14 +498,11 @@ async fn subject_pictures(
             return Ok(unavailable(&guard, &chrome, &error));
         }
     };
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            &format!("Pictures of {}", subject.title),
-            &html::picture_page(&subject, &pictures, &chrome),
-        ),
+        &chrome,
+        &format!("Pictures of {}", subject.title),
+        &html::picture_page(&subject, &pictures, &chrome),
     ))
 }
 
@@ -548,14 +535,12 @@ async fn attach_picture(
     let (token, bytes) = match uploaded(multipart).await {
         Some(found) => found,
         None => {
-            return render(
+            return said(
                 &guard,
+                &chrome,
                 StatusCode::BAD_REQUEST,
-                html::message(
-                    &chrome,
-                    "No picture was sent",
-                    "Choose a picture and send again.",
-                ),
+                "No picture was sent",
+                "Choose a picture and send again.",
             );
         }
     };
@@ -568,10 +553,12 @@ async fn attach_picture(
     let encoded = BASE64.encode(bytes.as_slice());
     match app.api().attach_image(&session, &id, &encoded).await {
         Ok(_) => went(&guard, &None, &address),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&chrome, "The picture was not put up", &error.to_string()),
+            "The picture was not put up",
+            &error.to_string(),
         ),
     }
 }
@@ -609,14 +596,12 @@ async fn remove_picture(
     };
     match app.api().remove_image(&session, &id, &picture_id).await {
         Ok(()) => went(&guard, &None, &address),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(
-                &chrome,
-                "The picture was not taken down",
-                &error.to_string(),
-            ),
+            "The picture was not taken down",
+            &error.to_string(),
         ),
     }
 }
@@ -666,14 +651,11 @@ async fn poll_form(
             ),
         ));
     }
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            &format!("A poll on {}", subject.title),
-            &html::poll_form_page(&subject, &chrome, None),
-        ),
+        &chrome,
+        &format!("A poll on {}", subject.title),
+        &html::poll_form_page(&subject, &chrome, None),
     ))
 }
 
@@ -816,24 +798,19 @@ async fn subject_form(
             return unavailable(&guard, &chrome, &error);
         }
     }) else {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such section",
-                "This board has no section at that address.",
-            ),
+            "No such section",
+            "This board has no section at that address.",
         );
     };
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Write a subject",
-            &html::subject_form_page(&section, &chrome, None),
-        ),
+        &chrome,
+        "Write a subject",
+        &html::subject_form_page(&section, &chrome, None),
     )
 }
 
@@ -866,14 +843,12 @@ async fn add_subject(
             return unavailable(&guard, &chrome, &error);
         }
     }) else {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such section",
-                "This board has no section at that address.",
-            ),
+            "No such section",
+            "This board has no section at that address.",
         );
     };
     let tags = tags_of(form.tags.as_deref().unwrap_or(""));
@@ -913,25 +888,20 @@ async fn reply_form(
             return unavailable(&guard, &chrome, &error);
         }
     }) else {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such subject",
-                "This board has no subject at that address.",
-            ),
+            "No such subject",
+            "This board has no subject at that address.",
         );
     };
     let answered = answered_of(&app, &id, query.parent.as_deref(), &headers).await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Answer",
-            &html::remark_form_page(&subject, answered.as_ref(), &chrome, None),
-        ),
+        &chrome,
+        "Answer",
+        &html::remark_form_page(&subject, answered.as_ref(), &chrome, None),
     )
 }
 
@@ -1026,14 +996,11 @@ async fn subject_edit_form(
         return Ok(sign_in_first(&guard, &address));
     };
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Change a subject",
-            &html::subject_edit_page(&subject, &chrome, None),
-        ),
+        &chrome,
+        "Change a subject",
+        &html::subject_edit_page(&subject, &chrome, None),
     ))
 }
 
@@ -1090,14 +1057,11 @@ async fn remark_edit_form(
     };
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Change a remark",
-            &html::remark_edit_page(&subject, &said, &chrome, None),
-        ),
+        &chrome,
+        "Change a remark",
+        &html::remark_edit_page(&subject, &said, &chrome, None),
     ))
 }
 
@@ -1154,14 +1118,11 @@ async fn subject_removal_form(
         return Ok(sign_in_first(&guard, &address));
     };
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Remove a subject",
-            &html::removal_page(&subject, &chrome, None),
-        ),
+        &chrome,
+        "Remove a subject",
+        &html::removal_page(&subject, &chrome, None),
     ))
 }
 
@@ -1211,14 +1172,11 @@ async fn subject_restore_form(
         return Ok(sign_in_first(&guard, &address));
     };
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Bring a subject back",
-            &html::restore_page(&subject, &chrome, None),
-        ),
+        &chrome,
+        "Bring a subject back",
+        &html::restore_page(&subject, &chrome, None),
     ))
 }
 
@@ -1263,14 +1221,11 @@ async fn remark_removal_form(
     };
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Remove a remark",
-            &html::remark_removal_page(&subject, &said, &chrome, None),
-        ),
+        &chrome,
+        "Remove a remark",
+        &html::remark_removal_page(&subject, &said, &chrome, None),
     ))
 }
 
@@ -1330,14 +1285,11 @@ async fn remark_restore_form(
     };
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
-    Ok(render(
+    Ok(shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Bring a remark back",
-            &html::remark_restore_page(&subject, &said, &chrome, None),
-        ),
+        &chrome,
+        "Bring a remark back",
+        &html::remark_restore_page(&subject, &said, &chrome, None),
     ))
 }
 
@@ -1389,14 +1341,11 @@ async fn history(
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     Ok(match app.api().topic_history(&id).await {
-        Ok(versions) => render(
+        Ok(versions) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                "What changed",
-                &html::history_page(&subject, &versions),
-            ),
+            &chrome,
+            "What changed",
+            &html::history_page(&subject, &versions),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     })
@@ -1417,25 +1366,20 @@ async fn difference(
         }
     };
     let Some(known) = versions.iter().find(|known| known.id == version) else {
-        return Ok(render(
+        return Ok(said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such version",
-                "This subject has no version at that address.",
-            ),
+            "No such version",
+            "This subject has no version at that address.",
         ));
     };
     Ok(match app.api().topic_difference(&id, &version).await {
-        Ok(changes) => render(
+        Ok(changes) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                "What changed",
-                &html::difference_page(&subject, known, &changes),
-            ),
+            &chrome,
+            "What changed",
+            &html::difference_page(&subject, known, &changes),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     })
@@ -1450,14 +1394,12 @@ async fn held_subject(
 ) -> Result<client::Subject, Response> {
     match app.subject(session_of(headers).as_deref(), id).await {
         Ok(Some(subject)) => Ok(subject),
-        Ok(None) => Err(render(
+        Ok(None) => Err(said(
             guard,
+            chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                chrome,
-                "No such subject",
-                "This board has no subject at that address.",
-            ),
+            "No such subject",
+            "This board has no subject at that address.",
         )),
         Err(error) => Err(unavailable(guard, chrome, &error)),
     }
@@ -1485,10 +1427,12 @@ async fn held_remark(
             return Ok(said);
         }
         if !remarks.page.has_next || number >= LAST_PAGE {
-            return Err(render(
+            return Err(said(
                 guard,
+                chrome,
                 StatusCode::NOT_FOUND,
-                html::message(chrome, "No such remark", "This subject has no such remark."),
+                "No such remark",
+                "This subject has no such remark.",
             ));
         }
         number += 1;
@@ -1566,14 +1510,12 @@ async fn section_feed(
         Some(feed) => xml_response(&feed),
         None => {
             let chrome = chrome_of(&guard, &app, &headers, "/").await;
-            render(
+            said(
                 &guard,
+                &chrome,
                 StatusCode::NOT_FOUND,
-                html::message(
-                    &chrome,
-                    "No such feed",
-                    "This board has no feed at that address.",
-                ),
+                "No such feed",
+                "This board has no feed at that address.",
             )
         }
     }
@@ -1593,14 +1535,12 @@ async fn tag_feed(
         Some(feed) => xml_response(&feed),
         None => {
             let chrome = chrome_of(&guard, &app, &headers, "/").await;
-            render(
+            said(
                 &guard,
+                &chrome,
                 StatusCode::NOT_FOUND,
-                html::message(
-                    &chrome,
-                    "No such feed",
-                    "This board has no feed at that address.",
-                ),
+                "No such feed",
+                "This board has no feed at that address.",
             )
         }
     }
@@ -1652,14 +1592,11 @@ async fn search(
             }
         }
     };
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Search",
-            &html::search_page(&criteria, hits.as_deref()),
-        ),
+        &chrome,
+        "Search",
+        &html::search_page(&criteria, hits.as_deref()),
     )
 }
 
@@ -1667,11 +1604,7 @@ async fn archive(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/archive").await;
     let session = session_of(&headers);
     match app.api().archive(session.as_deref()).await {
-        Ok(months) => render(
-            &guard,
-            StatusCode::OK,
-            html::page(&chrome, "Archive", &html::archive_page(&months)),
-        ),
+        Ok(months) => shown(&guard, &chrome, "Archive", &html::archive_page(&months)),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
@@ -1680,11 +1613,7 @@ async fn activity(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/activity").await;
     let session = session_of(&headers);
     match app.api().activity(session.as_deref()).await {
-        Ok(hits) => render(
-            &guard,
-            StatusCode::OK,
-            html::page(&chrome, "Activity", &html::activity_page(&hits)),
-        ),
+        Ok(hits) => shown(&guard, &chrome, "Activity", &html::activity_page(&hits)),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
@@ -1701,11 +1630,7 @@ async fn bookmarks(
         return sign_in_first(&guard, "/bookmarks");
     };
     match app.api().bookmarks(&session, number).await {
-        Ok(topics) => render(
-            &guard,
-            StatusCode::OK,
-            html::page(&chrome, "Bookmarks", &html::bookmarks_page(&topics)),
-        ),
+        Ok(topics) => shown(&guard, &chrome, "Bookmarks", &html::bookmarks_page(&topics)),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
@@ -1722,11 +1647,7 @@ async fn watched(
         return sign_in_first(&guard, "/watched");
     };
     match app.api().watched(&session, number).await {
-        Ok(topics) => render(
-            &guard,
-            StatusCode::OK,
-            html::page(&chrome, "Watched", &html::watched_page(&topics)),
-        ),
+        Ok(topics) => shown(&guard, &chrome, "Watched", &html::watched_page(&topics)),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
@@ -1749,14 +1670,11 @@ async fn notifications(
         }
     };
     match app.api().followed_tags(&session).await {
-        Ok(tags) => render(
+        Ok(tags) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                "Notifications",
-                &html::notifications_page(&notices, &tags, &chrome),
-            ),
+            &chrome,
+            "Notifications",
+            &html::notifications_page(&notices, &tags, &chrome),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
@@ -1777,14 +1695,12 @@ async fn read_notification(
     };
     match app.api().mark_read(&session, &id).await {
         Ok(()) => went(&guard, &None, "/notifications"),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(
-                &chrome,
-                "The notice was not marked read",
-                &error.to_string(),
-            ),
+            "The notice was not marked read",
+            &error.to_string(),
         ),
     }
 }
@@ -1803,23 +1719,18 @@ async fn archive_month(
         .archive_month(year, month, number, session.as_deref())
         .await
     {
-        Ok(Some(topics)) => render(
+        Ok(Some(topics)) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                &html::month_title(year, month),
-                &html::archive_month_page(year, month, &topics),
-            ),
+            &chrome,
+            &html::month_title(year, month),
+            &html::archive_month_page(year, month, &topics),
         ),
-        Ok(None) => render(
+        Ok(None) => said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such month",
-                "This board holds no month at that address.",
-            ),
+            "No such month",
+            "This board holds no month at that address.",
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
@@ -1846,14 +1757,11 @@ async fn tag(
         .tag_topics(&name, number, session.as_deref())
         .await
     {
-        Ok(topics) => render(
+        Ok(topics) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                &record.slug,
-                &html::tag_page(&record, &topics, &chrome),
-            ),
+            &chrome,
+            &record.slug,
+            &html::tag_page(&record, &topics, &chrome),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
@@ -1875,10 +1783,12 @@ async fn follow_tag(
     };
     match app.api().follow_tag(&session, &name).await {
         Ok(()) => went(&guard, &None, &address),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&chrome, "The tag was not taken up", &error.to_string()),
+            "The tag was not taken up",
+            &error.to_string(),
         ),
     }
 }
@@ -1899,10 +1809,12 @@ async fn unfollow_tag(
     };
     match app.api().unfollow_tag(&session, &name).await {
         Ok(()) => went(&guard, &None, &address),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&chrome, "The tag was not left", &error.to_string()),
+            "The tag was not left",
+            &error.to_string(),
         ),
     }
 }
@@ -1935,10 +1847,12 @@ async fn describe_tag(
         .await
     {
         Ok(()) => went(&guard, &None, &address),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&chrome, "The words were not kept", &error.to_string()),
+            "The words were not kept",
+            &error.to_string(),
         ),
     }
 }
@@ -1962,14 +1876,12 @@ async fn profile(
             return unavailable(&guard, &chrome, &error);
         }
     }) else {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::NOT_FOUND,
-            html::message(
-                &chrome,
-                "No such account",
-                "This board has no account at that name.",
-            ),
+            "No such account",
+            "This board has no account at that name.",
         );
     };
     let own = chrome.account_name() == Some(profile.username.as_str());
@@ -1982,14 +1894,11 @@ async fn profile(
         moderator,
         remark: remark_of(&app, &headers, moderator, &username).await,
     };
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            &profile.username,
-            &html::profile_page(&chrome, &profile, &view, None),
-        ),
+        &chrome,
+        &profile.username,
+        &html::profile_page(&chrome, &profile, &view, None),
     )
 }
 
@@ -2110,14 +2019,12 @@ async fn set_standing(
             app.api().set_role(&held.session, &username, role).await
         }
         _ => {
-            return Ok(render(
+            return Ok(said(
                 &held.guard,
+                &held.chrome,
                 StatusCode::UNPROCESSABLE_ENTITY,
-                html::message(
-                    &held.chrome,
-                    "Standing",
-                    "The board knows no such standing.",
-                ),
+                "Standing",
+                "The board knows no such standing.",
             ));
         }
     };
@@ -2237,14 +2144,11 @@ async fn reports(
                     created_at: report.created_at,
                 })
                 .collect();
-            render(
+            shown(
                 &guard,
-                StatusCode::OK,
-                html::page(
-                    &chrome,
-                    "Open reports",
-                    &html::reports_page(&chrome, &reports, &page.page),
-                ),
+                &chrome,
+                "Open reports",
+                &html::reports_page(&chrome, &reports, &page.page),
             )
         }
         Err(error) => unavailable(&guard, &chrome, &error),
@@ -2266,10 +2170,12 @@ async fn close_a_report(
     };
     match app.api().close_report(&session, &id).await {
         Ok(_) => see_other(&guard, html::REPORTS_ADDRESS),
-        Err(error) => render(
+        Err(error) => said(
             &guard,
+            &chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&chrome, "Close a report", &error.to_string()),
+            "Close a report",
+            &error.to_string(),
         ),
     }
 }
@@ -2312,14 +2218,11 @@ async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
             groups,
         });
     }
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Administration",
-            &html::admin_page(&chrome, &views, moderator),
-        ),
+        &chrome,
+        "Administration",
+        &html::admin_page(&chrome, &views, moderator),
     )
 }
 
@@ -2430,22 +2333,22 @@ async fn run_maintenance(
 ) -> Result<Response, Response> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     Ok(match app.api().run_maintenance(&held.session).await {
-        Ok(report) => render(
+        Ok(report) => said(
             &held.guard,
+            &held.chrome,
             StatusCode::OK,
-            html::message(
-                &held.chrome,
-                "Maintenance",
-                &format!(
-                    "The maintenance blocked {} accounts and dropped {} others.",
-                    report.blocked, report.dropped
-                ),
+            "Maintenance",
+            &format!(
+                "The maintenance blocked {} accounts and dropped {} others.",
+                report.blocked, report.dropped
             ),
         ),
-        Err(error) => render(
+        Err(error) => said(
             &held.guard,
+            &held.chrome,
             StatusCode::UNPROCESSABLE_ENTITY,
-            html::message(&held.chrome, "Maintenance", &error.to_string()),
+            "Maintenance",
+            &error.to_string(),
         ),
     })
 }
@@ -2468,14 +2371,11 @@ async fn admin_invitations(
         }
     };
     match app.api().invitations(&session, number).await {
-        Ok(invitations) => render(
+        Ok(invitations) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                "Invitations",
-                &html::invitation_page(&chrome, required, &invitations),
-            ),
+            &chrome,
+            "Invitations",
+            &html::invitation_page(&chrome, required, &invitations),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
@@ -2503,25 +2403,20 @@ async fn admin_blocks(State(app): State<App>, headers: HeaderMap) -> Response {
         return sign_in_first(&guard, html::ADMIN_BLOCKS_ADDRESS);
     };
     if chrome.standing() != Some("moderator") {
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::OK,
-            html::message(
-                &chrome,
-                "Address blocks",
-                "Only a moderator keeps the address blocks.",
-            ),
+            "Address blocks",
+            "Only a moderator keeps the address blocks.",
         );
     }
     match app.api().address_blocks(&session).await {
-        Ok(blocks) => render(
+        Ok(blocks) => shown(
             &guard,
-            StatusCode::OK,
-            html::page(
-                &chrome,
-                "Address blocks",
-                &html::block_page(&chrome, &blocks),
-            ),
+            &chrome,
+            "Address blocks",
+            &html::block_page(&chrome, &blocks),
         ),
         Err(error) => unavailable(&guard, &chrome, &error),
     }
@@ -2631,14 +2526,11 @@ async fn warnings(State(app): State<App>, headers: HeaderMap) -> Response {
                     acknowledged: warning.acknowledged,
                 })
                 .collect();
-            render(
+            shown(
                 &guard,
-                StatusCode::OK,
-                html::page(
-                    &chrome,
-                    "Warnings",
-                    &html::warnings_page(&chrome, &warnings),
-                ),
+                &chrome,
+                "Warnings",
+                &html::warnings_page(&chrome, &warnings),
             )
         }
         Err(error) => unavailable(&guard, &chrome, &error),
@@ -2730,10 +2622,12 @@ async fn change_bio(
                     ),
                 ),
             ),
-            _ => render(
+            _ => said(
                 &guard,
+                &chrome,
                 StatusCode::UNPROCESSABLE_ENTITY,
-                html::message(&chrome, "The words were not kept", &error.to_string()),
+                "The words were not kept",
+                &error.to_string(),
             ),
         },
     }
@@ -2741,14 +2635,11 @@ async fn change_bio(
 
 async fn password_form(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/password").await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Change password",
-            &html::password_page(&chrome, None),
-        ),
+        &chrome,
+        "Change password",
+        &html::password_page(&chrome, None),
     )
 }
 
@@ -2791,14 +2682,11 @@ async fn change_password(
 
 async fn email_form(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/email").await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Change the address",
-            &html::email_page(&chrome, None),
-        ),
+        &chrome,
+        "Change the address",
+        &html::email_page(&chrome, None),
     )
 }
 
@@ -2865,14 +2753,11 @@ async fn confirm_email(
 
 async fn deregister_form(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/deregister").await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Leave the board",
-            &html::deregister_page(&chrome, None),
-        ),
+        &chrome,
+        "Leave the board",
+        &html::deregister_page(&chrome, None),
     )
 }
 
@@ -2909,14 +2794,11 @@ pub struct TokenForm {
 
 async fn forgot_form(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/forgot").await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Recover a password",
-            &html::forgot_page(&chrome, None),
-        ),
+        &chrome,
+        "Recover a password",
+        &html::forgot_page(&chrome, None),
     )
 }
 
@@ -2951,14 +2833,11 @@ async fn reset_form(
     let code = query.code.unwrap_or_default();
     let address = format!("/forgot/confirm?code={}", client::encode_path(&code));
     let (guard, chrome) = opened(&app, &headers, &address).await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Choose a new password",
-            &html::forgot_confirm_page(&chrome, &code, None),
-        ),
+        &chrome,
+        "Choose a new password",
+        &html::forgot_confirm_page(&chrome, &code, None),
     )
 }
 
@@ -3008,14 +2887,11 @@ async fn activate_form(
 ) -> Response {
     let code = query.code.unwrap_or_default();
     let (guard, chrome) = opened(&app, &headers, "/activate").await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(
-            &chrome,
-            "Activate an account",
-            &html::activate_page(&chrome, &code, None),
-        ),
+        &chrome,
+        "Activate an account",
+        &html::activate_page(&chrome, &code, None),
     )
 }
 
@@ -3029,14 +2905,12 @@ async fn activate(
         return expired(&guard, &chrome);
     }
     match app.api().activate(&form.code).await {
-        Ok(_) => render(
+        Ok(_) => said(
             &guard,
+            &chrome,
             StatusCode::OK,
-            html::message(
-                &chrome,
-                "The account is active",
-                "The account is active now. Sign in to use it.",
-            ),
+            "The account is active",
+            "The account is active now. Sign in to use it.",
         ),
         Err(error) => render(
             &guard,
@@ -3122,10 +2996,11 @@ fn not_yours(chrome: &Chrome) -> String {
 
 async fn register_form(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/register").await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(&chrome, "Register", &html::register_page(&chrome, None)),
+        &chrome,
+        "Register",
+        &html::register_page(&chrome, None),
     )
 }
 
@@ -3177,10 +3052,11 @@ async fn sign_in_form(
 ) -> Response {
     let address = return_to(query.return_to.as_deref());
     let (guard, chrome) = opened(&app, &headers, &address).await;
-    render(
+    shown(
         &guard,
-        StatusCode::OK,
-        html::page(&chrome, "Sign in", &html::sign_in_page(&chrome, None)),
+        &chrome,
+        "Sign in",
+        &html::sign_in_page(&chrome, None),
     )
 }
 
@@ -3263,22 +3139,22 @@ fn signed_in(session: &client::Session, address: &str) -> Response {
 }
 
 fn expired(guard: &Guard, chrome: &Chrome) -> Response {
-    render(
+    said(
         guard,
+        chrome,
         StatusCode::FORBIDDEN,
-        html::message(
-            chrome,
-            "The form has expired",
-            "Send the form again from the page it came from.",
-        ),
+        "The form has expired",
+        "Send the form again from the page it came from.",
     )
 }
 
 fn unavailable(guard: &Guard, chrome: &Chrome, error: &client::ClientError) -> Response {
-    render(
+    said(
         guard,
+        chrome,
         StatusCode::SERVICE_UNAVAILABLE,
-        html::message(chrome, "The board is not answering", &error.to_string()),
+        "The board is not answering",
+        &error.to_string(),
     )
 }
 
@@ -3373,6 +3249,14 @@ fn page_of(raw: Option<&str>) -> u32 {
         .unwrap_or(1)
 }
 
+fn said(guard: &Guard, chrome: &Chrome, status: StatusCode, title: &str, words: &str) -> Response {
+    render(guard, status, html::message(chrome, title, words))
+}
+
+fn shown(guard: &Guard, chrome: &Chrome, title: &str, body: &str) -> Response {
+    render(guard, StatusCode::OK, html::page(chrome, title, body))
+}
+
 fn render(guard: &Guard, status: StatusCode, body: String) -> Response {
     match guard.set_cookie() {
         Some(cookie) => (status, [(header::SET_COOKIE, cookie)], Html(body)).into_response(),
@@ -3401,14 +3285,12 @@ async fn set_theme(
     }
     let Some(theme) = Theme::parse(&form.theme) else {
         let known: Vec<&str> = Theme::ALL.iter().map(|theme| theme.name()).collect();
-        return render(
+        return said(
             &guard,
+            &chrome,
             StatusCode::BAD_REQUEST,
-            html::message(
-                &chrome,
-                "No such theme",
-                &format!("Choose one of: {}.", known.join(", ")),
-            ),
+            "No such theme",
+            &format!("Choose one of: {}.", known.join(", ")),
         );
     };
     let cookie = format!(
@@ -3427,10 +3309,12 @@ async fn set_theme(
 
 async fn not_found(State(app): State<App>, headers: HeaderMap) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/").await;
-    render(
+    said(
         &guard,
+        &chrome,
         StatusCode::NOT_FOUND,
-        html::message(&chrome, "Nothing here", "This page does not exist."),
+        "Nothing here",
+        "This page does not exist.",
     )
 }
 
