@@ -57,7 +57,7 @@ fn arrange(order: Order, mut ranked: Vec<(f32, ContentItem)>) -> Vec<ContentItem
     match order {
         Order::Relevance => ranked.sort_by(|a, b| b.0.total_cmp(&a.0)),
         Order::Newest => ranked.sort_by(|a, b| b.1.written_at().cmp(&a.1.written_at())),
-        Order::Oldest => ranked.sort_by(|a, b| a.1.written_at().cmp(&b.1.written_at())),
+        Order::Oldest => ranked.sort_by_key(|a| a.1.written_at()),
     }
     ranked.truncate(LIMIT as usize);
     ranked.into_iter().map(|(_, hit)| hit).collect()

@@ -42,7 +42,7 @@ fn arrange(order: Order, mut ranked: Vec<(i32, ContentItem)>) -> Vec<ContentItem
             ranked.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.written_at().cmp(&a.1.written_at())))
         }
         Order::Newest => ranked.sort_by(|a, b| b.1.written_at().cmp(&a.1.written_at())),
-        Order::Oldest => ranked.sort_by(|a, b| a.1.written_at().cmp(&b.1.written_at())),
+        Order::Oldest => ranked.sort_by_key(|a| a.1.written_at()),
     }
     ranked.truncate(LIMIT as usize);
     ranked.into_iter().map(|(_, item)| item).collect()
@@ -57,7 +57,7 @@ impl SearchRepository for SqliteSearchRepository {
         let order = criteria.order();
         let topic_rows: Vec<(i32, TopicRow)> = if criteria.scope().covers_topics() {
             let by = ordering(order, "rank DESC");
-            let params = vec![
+            let params = [
                 Value::Text(pattern.clone()),
                 Value::Text(pattern.clone()),
                 Value::Text(pattern.clone()),
@@ -92,7 +92,7 @@ impl SearchRepository for SqliteSearchRepository {
                 Order::Oldest => "created_at ASC",
                 _ => "created_at DESC",
             };
-            let params = vec![Value::Text(pattern), Value::Integer(LIMIT)];
+            let params = [Value::Text(pattern), Value::Integer(LIMIT)];
             self.db
                 .call(move |conn| {
                     let mut stmt = conn

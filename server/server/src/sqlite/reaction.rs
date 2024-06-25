@@ -50,7 +50,7 @@ impl ReactionRepository for SqliteReactionRepository {
     }
 
     async fn counts(&self, target: ReactionTarget) -> Vec<(ReactionKind, u64)> {
-        let params = vec![
+        let params = [
             Value::Text(target.kind_str().to_owned()),
             uuid_value(target.id()),
         ];
@@ -84,7 +84,7 @@ impl ReactionRepository for SqliteReactionRepository {
     }
 
     async fn find_mine(&self, user_id: UserId, target: ReactionTarget) -> Option<ReactionKind> {
-        let params = vec![
+        let params = [
             uuid_value(user_id.as_uuid()),
             Value::Text(target.kind_str().to_owned()),
             uuid_value(target.id()),

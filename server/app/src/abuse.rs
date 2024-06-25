@@ -40,19 +40,10 @@ pub enum AbuseError {
     ChallengeRequired,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ChallengeRules {
     pub on_register: bool,
     pub below_floor: bool,
-}
-
-impl Default for ChallengeRules {
-    fn default() -> Self {
-        Self {
-            on_register: false,
-            below_floor: false,
-        }
-    }
 }
 
 pub async fn enforce_registration_challenge(
@@ -80,27 +71,25 @@ pub async fn enforce_posting(
     rules: ChallengeRules,
 ) -> Result<(), AbuseError> {
     let mut challenged = rules.below_floor && user.score().value() < limits.slow_mode_score_floor;
-    if let Some(block) = abuse.find_address_block(addr).await {
-        if block.is_active_at(now) {
-            match block.mode() {
-                BlockMode::Refuse => return Err(AbuseError::AddressBlocked),
-                BlockMode::Challenge => challenged = true,
-                BlockMode::Allow => {}
-            }
+    if let Some(block) = abuse.find_address_block(addr).await
+        && block.is_active_at(now)
+    {
+        match block.mode() {
+            BlockMode::Refuse => return Err(AbuseError::AddressBlocked),
+            BlockMode::Challenge => challenged = true,
+            BlockMode::Allow => {}
         }
     }
     let moderator = user.role().is_moderator();
     if challenged && !moderator && !challenge.verify(answer).await {
         return Err(AbuseError::ChallengeRequired);
     }
-    if !moderator {
-        if user.score().value() < limits.slow_mode_score_floor {
-            if let Some(last) = abuse.last_post_by_user(user.id()).await {
-                if last > now - limits.slow_mode_interval {
-                    return Err(AbuseError::SlowMode);
-                }
-            }
-        }
+    if !moderator
+        && user.score().value() < limits.slow_mode_score_floor
+        && let Some(last) = abuse.last_post_by_user(user.id()).await
+        && last > now - limits.slow_mode_interval
+    {
+        return Err(AbuseError::SlowMode);
     }
     if !moderator {
         let since = now - limits.rate_limit_window;

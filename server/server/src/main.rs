@@ -61,60 +61,60 @@ async fn connect(url: &str) -> Arc<dyn Backend> {
 
 fn limits_from_env() -> app::Limits {
     let mut limits = app::Limits::default();
-    if let Ok(raw) = std::env::var("RATE_LIMIT_MAX") {
-        if let Ok(value) = raw.parse() {
-            limits.rate_limit_max = value;
-        }
+    if let Ok(raw) = std::env::var("RATE_LIMIT_MAX")
+        && let Ok(value) = raw.parse()
+    {
+        limits.rate_limit_max = value;
     }
-    if let Ok(raw) = std::env::var("ACCOUNT_RATE_LIMIT_MAX") {
-        if let Ok(value) = raw.parse() {
-            limits.account_rate_limit_max = value;
-        }
+    if let Ok(raw) = std::env::var("ACCOUNT_RATE_LIMIT_MAX")
+        && let Ok(value) = raw.parse()
+    {
+        limits.account_rate_limit_max = value;
     }
-    if let Ok(raw) = std::env::var("RATE_LIMIT_WINDOW_SECONDS") {
-        if let Ok(value) = raw.parse() {
-            limits.rate_limit_window = time::Duration::seconds(value);
-        }
+    if let Ok(raw) = std::env::var("RATE_LIMIT_WINDOW_SECONDS")
+        && let Ok(value) = raw.parse()
+    {
+        limits.rate_limit_window = time::Duration::seconds(value);
     }
-    if let Ok(raw) = std::env::var("SLOW_MODE_SCORE_FLOOR") {
-        if let Ok(value) = raw.parse() {
-            limits.slow_mode_score_floor = value;
-        }
+    if let Ok(raw) = std::env::var("SLOW_MODE_SCORE_FLOOR")
+        && let Ok(value) = raw.parse()
+    {
+        limits.slow_mode_score_floor = value;
     }
-    if let Ok(raw) = std::env::var("SLOW_MODE_INTERVAL_SECONDS") {
-        if let Ok(value) = raw.parse() {
-            limits.slow_mode_interval = time::Duration::seconds(value);
-        }
+    if let Ok(raw) = std::env::var("SLOW_MODE_INTERVAL_SECONDS")
+        && let Ok(value) = raw.parse()
+    {
+        limits.slow_mode_interval = time::Duration::seconds(value);
     }
     limits
 }
 
 fn maintenance_from_env() -> app::MaintenanceSettings {
     let mut settings = app::MaintenanceSettings::default();
-    if let Ok(raw) = std::env::var("MAINTENANCE_SCORE_FLOOR") {
-        if let Ok(value) = raw.parse() {
-            settings.floor = value;
-        }
+    if let Ok(raw) = std::env::var("MAINTENANCE_SCORE_FLOOR")
+        && let Ok(value) = raw.parse()
+    {
+        settings.floor = value;
     }
-    if let Ok(raw) = std::env::var("CONFIRMATION_WINDOW_SECONDS") {
-        if let Ok(value) = raw.parse() {
-            settings.confirmation_window = time::Duration::seconds(value);
-        }
+    if let Ok(raw) = std::env::var("CONFIRMATION_WINDOW_SECONDS")
+        && let Ok(value) = raw.parse()
+    {
+        settings.confirmation_window = time::Duration::seconds(value);
     }
     settings
 }
 
 fn sign_in_limits_from_env() -> app::SignInLimits {
     let mut limits = app::SignInLimits::default();
-    if let Ok(raw) = std::env::var("SIGN_IN_ATTEMPT_MAX") {
-        if let Ok(value) = raw.parse() {
-            limits.attempt_max = value;
-        }
+    if let Ok(raw) = std::env::var("SIGN_IN_ATTEMPT_MAX")
+        && let Ok(value) = raw.parse()
+    {
+        limits.attempt_max = value;
     }
-    if let Ok(raw) = std::env::var("SIGN_IN_ATTEMPT_WINDOW_SECONDS") {
-        if let Ok(value) = raw.parse() {
-            limits.attempt_window = time::Duration::seconds(value);
-        }
+    if let Ok(raw) = std::env::var("SIGN_IN_ATTEMPT_WINDOW_SECONDS")
+        && let Ok(value) = raw.parse()
+    {
+        limits.attempt_window = time::Duration::seconds(value);
     }
     limits
 }
@@ -124,15 +124,15 @@ fn invitation_settings_from_env() -> app::InvitationSettings {
     if let Ok(raw) = std::env::var("INVITATION_REQUIRED") {
         settings.required = raw == "1" || raw.eq_ignore_ascii_case("true");
     }
-    if let Ok(raw) = std::env::var("INVITATION_LIFETIME_SECONDS") {
-        if let Ok(value) = raw.parse() {
-            settings.lifetime = time::Duration::seconds(value);
-        }
+    if let Ok(raw) = std::env::var("INVITATION_LIFETIME_SECONDS")
+        && let Ok(value) = raw.parse()
+    {
+        settings.lifetime = time::Duration::seconds(value);
     }
-    if let Ok(raw) = std::env::var("INVITATION_MAX_OUTSTANDING") {
-        if let Ok(value) = raw.parse() {
-            settings.max_outstanding = value;
-        }
+    if let Ok(raw) = std::env::var("INVITATION_MAX_OUTSTANDING")
+        && let Ok(value) = raw.parse()
+    {
+        settings.max_outstanding = value;
     }
     settings
 }

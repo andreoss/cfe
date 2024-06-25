@@ -247,7 +247,7 @@ impl AbuseRepository for SqliteAbuseRepository {
     }
 
     async fn refs_from_address_since(&self, addr: &Address, since: OffsetDateTime) -> Vec<PostRef> {
-        let params = vec![Value::Text(rate_subject(addr)), time_to_value(since)];
+        let params = [Value::Text(rate_subject(addr)), time_to_value(since)];
         let rows: Vec<TargetRow> = self
             .db
             .call(move |conn| {
@@ -349,7 +349,7 @@ impl AbuseRepository for SqliteAbuseRepository {
     }
 
     async fn posts_from_address(&self, addr: &Address, page: Page) -> Vec<AddressPost> {
-        let params = vec![
+        let params = [
             Value::Text(rate_subject(addr)),
             limit_value(page),
             offset_value(page),

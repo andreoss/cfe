@@ -46,7 +46,7 @@ impl BookmarkRepository for SqliteBookmarkRepository {
     }
 
     async fn exists(&self, user_id: UserId, topic_id: TopicId) -> bool {
-        let params = vec![
+        let params = [
             uuid_value(user_id.as_uuid()),
             uuid_value(topic_id.as_uuid()),
         ];

@@ -47,7 +47,7 @@ impl WatchRepository for SqliteWatchRepository {
     }
 
     async fn find(&self, user_id: UserId, topic_id: TopicId) -> Option<Watch> {
-        let params = vec![
+        let params = [
             uuid_value(user_id.as_uuid()),
             uuid_value(topic_id.as_uuid()),
         ];
@@ -76,7 +76,7 @@ impl WatchRepository for SqliteWatchRepository {
     }
 
     async fn watchers(&self, topic_id: TopicId) -> Vec<UserId> {
-        let params = vec![uuid_value(topic_id.as_uuid())];
+        let params = [uuid_value(topic_id.as_uuid())];
         self.db
             .call(move |conn| {
                 let mut stmt = conn

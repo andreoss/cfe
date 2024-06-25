@@ -161,7 +161,7 @@ impl PollRepository for SqlitePollRepository {
     }
 
     async fn find_vote(&self, poll_id: PollId, user_id: UserId) -> Option<PollOptionId> {
-        let params = vec![uuid_value(poll_id.as_uuid()), uuid_value(user_id.as_uuid())];
+        let params = [uuid_value(poll_id.as_uuid()), uuid_value(user_id.as_uuid())];
         let rows: Vec<uuid::Uuid> = self
             .db
             .call(move |conn| {

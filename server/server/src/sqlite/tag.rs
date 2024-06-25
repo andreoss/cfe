@@ -136,7 +136,7 @@ impl TagRepository for SqliteTagRepository {
     }
 
     async fn followed_by(&self, user_id: UserId) -> Vec<Slug> {
-        let params = vec![uuid_value(user_id.as_uuid())];
+        let params = [uuid_value(user_id.as_uuid())];
         let slugs: Vec<String> = self
             .db
             .call(move |conn| {
@@ -156,7 +156,7 @@ impl TagRepository for SqliteTagRepository {
     }
 
     async fn followers(&self, slug: &Slug) -> Vec<UserId> {
-        let params = vec![Value::Text(slug.as_str().to_owned())];
+        let params = [Value::Text(slug.as_str().to_owned())];
         self.db
             .call(move |conn| {
                 let mut stmt = conn

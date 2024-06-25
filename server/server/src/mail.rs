@@ -104,7 +104,7 @@ fn deliver(url: &str, from: &str, to: &str, payload: &str) -> std::io::Result<()
     let mut line = String::new();
     reader.read_line(&mut line)?;
     for command in [
-        format!("HELO localhost\r\n"),
+        "HELO localhost\r\n".to_string(),
         format!("MAIL FROM:<{from}>\r\n"),
         format!("RCPT TO:<{to}>\r\n"),
         "DATA\r\n".to_owned(),

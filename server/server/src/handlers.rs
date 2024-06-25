@@ -496,12 +496,12 @@ pub async fn me_handler(OptionalUser(user): OptionalUser) -> Json<Option<UserRes
 }
 
 pub async fn sign_out_handler(State(state): State<AppState>, jar: CookieJar) -> CookieJar {
-    if let Some(cookie) = jar.get(SESSION_COOKIE) {
-        if let Ok(token) = SessionToken::parse(cookie.value()) {
-            let sessions = state.backend.sessions();
-            if let Some(session) = sessions.find_by_token(&token).await {
-                end_session(&*sessions, session.id()).await;
-            }
+    if let Some(cookie) = jar.get(SESSION_COOKIE)
+        && let Ok(token) = SessionToken::parse(cookie.value())
+    {
+        let sessions = state.backend.sessions();
+        if let Some(session) = sessions.find_by_token(&token).await {
+            end_session(&*sessions, session.id()).await;
         }
     }
     let removal = Cookie::build((SESSION_COOKIE, "")).path("/").build();
