@@ -384,28 +384,36 @@ struct Holding {
     session: String,
 }
 
+async fn guarded(
+    app: &App,
+    headers: &HeaderMap,
+    token: Option<&str>,
+    address: &str,
+) -> Result<Holding, Response> {
+    let guard = Guard::new(headers);
+    let theme = theme_of(headers, app);
+    let chrome = chrome_of(&guard, app, headers, theme, address).await;
+    if !guard.allows(token) {
+        return Err(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+    }
+    let Some(session) = session_of(headers) else {
+        return Err(sign_in_first(&guard, address));
+    };
+    Ok(Holding {
+        guard,
+        chrome,
+        address: address.to_owned(),
+        session,
+    })
+}
+
 async fn holding(
     app: &App,
     id: &str,
     headers: &HeaderMap,
     token: Option<&str>,
 ) -> Result<Holding, Response> {
-    let guard = Guard::new(headers);
-    let theme = theme_of(headers, app);
-    let address = topic_address(id, 1);
-    let chrome = chrome_of(&guard, app, headers, theme, &address).await;
-    if !guard.allows(token) {
-        return Err(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
-    }
-    let Some(session) = session_of(headers) else {
-        return Err(sign_in_first(&guard, &address));
-    };
-    Ok(Holding {
-        guard,
-        chrome,
-        address,
-        session,
-    })
+    guarded(app, headers, token, &topic_address(id, 1)).await
 }
 
 fn settled<T>(holding: &Holding, title: &str, outcome: Result<T, client::ClientError>) -> Response {
@@ -424,13 +432,10 @@ async fn publish_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app.api().publish(&held.session, &id).await;
-    settled(&held, "The subject was not published", outcome)
+    Ok(settled(&held, "The subject was not published", outcome))
 }
 
 async fn pin_subject(
@@ -438,16 +443,13 @@ async fn pin_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .sticky(&held.session, &id, flag_of(&form.on))
         .await;
-    settled(&held, "The subject was not pinned", outcome)
+    Ok(settled(&held, "The subject was not pinned", outcome))
 }
 
 async fn front_subject(
@@ -455,16 +457,13 @@ async fn front_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .off_front(&held.session, &id, !flag_of(&form.on))
         .await;
-    settled(&held, "The front page was not changed", outcome)
+    Ok(settled(&held, "The front page was not changed", outcome))
 }
 
 async fn commit_subject(
@@ -472,16 +471,13 @@ async fn commit_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = match flag_of(&form.on) {
         true => app.api().commit(&held.session, &id).await,
         false => app.api().uncommit(&held.session, &id).await,
     };
-    settled(&held, "The subject was not committed", outcome)
+    Ok(settled(&held, "The subject was not committed", outcome))
 }
 
 async fn resolve_subject(
@@ -489,16 +485,13 @@ async fn resolve_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .resolved(&held.session, &id, flag_of(&form.on))
         .await;
-    settled(&held, "The subject was not marked", outcome)
+    Ok(settled(&held, "The subject was not marked", outcome))
 }
 
 async fn score_subject(
@@ -506,11 +499,8 @@ async fn score_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ScoreForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let score = form
         .score
         .as_deref()
@@ -518,7 +508,7 @@ async fn score_subject(
         .and_then(|raw| raw.parse::<i32>().ok())
         .unwrap_or(0);
     let outcome = app.api().postscore(&held.session, &id, score).await;
-    settled(&held, "The score was not set", outcome)
+    Ok(settled(&held, "The score was not set", outcome))
 }
 
 async fn move_subject(
@@ -526,40 +516,34 @@ async fn move_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<MoveForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let group = form.group.clone().unwrap_or_default();
     let outcome = app.api().move_to(&held.session, &id, &group).await;
-    settled(&held, "The subject was not moved", outcome)
+    Ok(settled(&held, "The subject was not moved", outcome))
 }
 
 async fn subject_pictures(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = format!("/topics/{}/images", client::encode_path(&id));
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let pictures = match app.api().images(&id).await {
         Ok(pictures) => pictures,
         Err(error) => {
-            return render(
+            return Ok(render(
                 &guard,
                 StatusCode::SERVICE_UNAVAILABLE,
                 unavailable(&chrome, &error),
-            );
+            ));
         }
     };
-    render(
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -567,7 +551,7 @@ async fn subject_pictures(
             &format!("Pictures of {}", subject.title),
             &html::picture_page(&subject, &pictures, &chrome),
         ),
-    )
+    ))
 }
 
 async fn picture(
@@ -695,15 +679,16 @@ pub struct ReactForm {
     kind: Option<String>,
 }
 
-async fn poll_form(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+async fn poll_form(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::poll_form_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     if app
         .api()
         .poll(session_of(&headers).as_deref(), &id)
@@ -712,7 +697,7 @@ async fn poll_form(State(app): State<App>, Path(id): Path<String>, headers: Head
         .flatten()
         .is_some()
     {
-        return render(
+        return Ok(render(
             &guard,
             StatusCode::CONFLICT,
             html::message(
@@ -720,9 +705,9 @@ async fn poll_form(State(app): State<App>, Path(id): Path<String>, headers: Head
                 "The subject has a poll",
                 "A subject carries one poll, and this one has it already.",
             ),
-        );
+        ));
     }
-    render(
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -730,7 +715,7 @@ async fn poll_form(State(app): State<App>, Path(id): Path<String>, headers: Head
             &format!("A poll on {}", subject.title),
             &html::poll_form_page(&subject, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn add_poll(
@@ -738,11 +723,8 @@ async fn add_poll(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<PollForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let question = form.question.clone().unwrap_or_default().trim().to_owned();
     let options: Vec<&str> = form
         .options
@@ -755,9 +737,9 @@ async fn add_poll(
     if question.is_empty() || options.len() < 2 {
         let subject = match app.subject(Some(&held.session), &id).await {
             Ok(Some(subject)) => subject,
-            _ => return went(&held.guard, &None, &held.address),
+            _ => return Ok(went(&held.guard, &None, &held.address)),
         };
-        return render(
+        return Ok(render(
             &held.guard,
             StatusCode::UNPROCESSABLE_ENTITY,
             html::page(
@@ -769,13 +751,13 @@ async fn add_poll(
                     Some("A poll needs a question and at least two ways to answer."),
                 ),
             ),
-        );
+        ));
     }
     let outcome = app
         .api()
         .create_poll(&held.session, &id, &question, &options)
         .await;
-    settled(&held, "The poll was not put up", outcome)
+    Ok(settled(&held, "The poll was not put up", outcome))
 }
 
 async fn cast_vote(
@@ -783,19 +765,16 @@ async fn cast_vote(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<VoteForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let Some(option) = form.option.as_deref().map(str::trim) else {
-        return went(&held.guard, &None, &held.address);
+        return Ok(went(&held.guard, &None, &held.address));
     };
     if option.is_empty() {
-        return went(&held.guard, &None, &held.address);
+        return Ok(went(&held.guard, &None, &held.address));
     }
     let outcome = app.api().vote(&held.session, &id, option).await;
-    settled(&held, "The vote was not counted", outcome)
+    Ok(settled(&held, "The vote was not counted", outcome))
 }
 
 async fn react_to_subject(
@@ -803,16 +782,13 @@ async fn react_to_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ReactForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let Some(kind) = kind_of(form.kind.as_deref()) else {
-        return went(&held.guard, &None, &held.address);
+        return Ok(went(&held.guard, &None, &held.address));
     };
     let outcome = app.api().react_to_topic(&held.session, &id, kind).await;
-    settled(&held, "The reaction was not kept", outcome)
+    Ok(settled(&held, "The reaction was not kept", outcome))
 }
 
 async fn clear_subject_reaction(
@@ -820,13 +796,10 @@ async fn clear_subject_reaction(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app.api().clear_topic_reaction(&held.session, &id).await;
-    settled(&held, "The reaction was not taken away", outcome)
+    Ok(settled(&held, "The reaction was not taken away", outcome))
 }
 
 async fn react_to_remark(
@@ -834,19 +807,16 @@ async fn react_to_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<ReactForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let Some(kind) = kind_of(form.kind.as_deref()) else {
-        return went(&held.guard, &None, &held.address);
+        return Ok(went(&held.guard, &None, &held.address));
     };
     let outcome = app
         .api()
         .react_to_comment(&held.session, &id, &remark, kind)
         .await;
-    settled(&held, "The reaction was not kept", outcome)
+    Ok(settled(&held, "The reaction was not kept", outcome))
 }
 
 async fn clear_remark_reaction(
@@ -854,16 +824,13 @@ async fn clear_remark_reaction(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .clear_comment_reaction(&held.session, &id, &remark)
         .await;
-    settled(&held, "The reaction was not taken away", outcome)
+    Ok(settled(&held, "The reaction was not taken away", outcome))
 }
 
 fn kind_of(raw: Option<&str>) -> Option<&str> {
@@ -1112,19 +1079,16 @@ async fn subject_edit_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::subject_edit_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     let Some(_session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    render(
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -1132,7 +1096,7 @@ async fn subject_edit_form(
             "Change a subject",
             &html::subject_edit_page(&subject, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn edit_subject(
@@ -1140,28 +1104,25 @@ async fn edit_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<SubjectEditForm>,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::subject_edit_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
     let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let tags = tags_of(form.tags.as_deref().unwrap_or(""));
     let mut body = client::SubjectEdit::new(form.title.trim(), &form.body);
     body = body.tags(&tags.iter().map(String::as_str).collect::<Vec<&str>>());
     if form.minor.is_some() {
         body = body.minor();
     }
-    match app.api().edit_topic(&session, &id, &body).await {
+    Ok(match app.api().edit_topic(&session, &id, &body).await {
         Ok(_) => see_other(&guard, &topic_address(&id, 1)),
         Err(error) => render(
             &guard,
@@ -1172,7 +1133,7 @@ async fn edit_subject(
                 &html::subject_edit_page(&subject, &chrome, Some(&error.to_string())),
             ),
         ),
-    }
+    })
 }
 
 #[derive(Deserialize)]
@@ -1185,23 +1146,17 @@ async fn remark_edit_form(
     State(app): State<App>,
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::remark_edit_address(&id, &remark);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     let Some(_session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    let said = match held_remark(&app, &id, &remark, &guard, &chrome, &headers).await {
-        Ok(said) => said,
-        Err(answer) => return answer,
-    };
-    render(
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -1209,7 +1164,7 @@ async fn remark_edit_form(
             "Change a remark",
             &html::remark_edit_page(&subject, &said, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn edit_remark(
@@ -1217,41 +1172,37 @@ async fn edit_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<RemarkEditForm>,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::remark_edit_address(&id, &remark);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
     let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    let said = match held_remark(&app, &id, &remark, &guard, &chrome, &headers).await {
-        Ok(said) => said,
-        Err(answer) => return answer,
-    };
-    match app
-        .api()
-        .edit_comment(&session, &id, &remark, &form.body)
-        .await
-    {
-        Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
-        Err(error) => render(
-            &guard,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            html::page(
-                &chrome,
-                "Change a remark",
-                &html::remark_edit_page(&subject, &said, &chrome, Some(&error.to_string())),
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
+    Ok(
+        match app
+            .api()
+            .edit_comment(&session, &id, &remark, &form.body)
+            .await
+        {
+            Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
+            Err(error) => render(
+                &guard,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                html::page(
+                    &chrome,
+                    "Change a remark",
+                    &html::remark_edit_page(&subject, &said, &chrome, Some(&error.to_string())),
+                ),
             ),
-        ),
-    }
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -1264,19 +1215,16 @@ async fn subject_removal_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::removal_form_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     let Some(_session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    render(
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -1284,7 +1232,7 @@ async fn subject_removal_form(
             "Remove a subject",
             &html::removal_page(&subject, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn remove_subject(
@@ -1292,23 +1240,20 @@ async fn remove_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<RemovalForm>,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::removal_form_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
     let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let body = client::Removal::new(form.reason.trim());
-    match app.api().delete_topic(&session, &id, &body).await {
+    Ok(match app.api().delete_topic(&session, &id, &body).await {
         Ok(_) => see_other(&guard, &topic_address(&id, 1)),
         Err(error) => render(
             &guard,
@@ -1319,7 +1264,7 @@ async fn remove_subject(
                 &html::removal_page(&subject, &chrome, Some(&error.to_string())),
             ),
         ),
-    }
+    })
 }
 
 #[derive(Deserialize)]
@@ -1331,19 +1276,16 @@ async fn subject_restore_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::restore_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     let Some(_session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    render(
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -1351,7 +1293,7 @@ async fn subject_restore_form(
             "Bring a subject back",
             &html::restore_page(&subject, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn restore_subject(
@@ -1359,22 +1301,19 @@ async fn restore_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<RestoreForm>,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::restore_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
     let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    match app.api().restore_topic(&session, &id).await {
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    Ok(match app.api().restore_topic(&session, &id).await {
         Ok(_) => see_other(&guard, &topic_address(&id, 1)),
         Err(error) => render(
             &guard,
@@ -1385,30 +1324,24 @@ async fn restore_subject(
                 &html::restore_page(&subject, &chrome, Some(&error.to_string())),
             ),
         ),
-    }
+    })
 }
 
 async fn remark_removal_form(
     State(app): State<App>,
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::remark_removal_form_address(&id, &remark);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     let Some(_session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    let said = match held_remark(&app, &id, &remark, &guard, &chrome, &headers).await {
-        Ok(said) => said,
-        Err(answer) => return answer,
-    };
-    render(
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -1416,7 +1349,7 @@ async fn remark_removal_form(
             "Remove a remark",
             &html::remark_removal_page(&subject, &said, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn remove_remark(
@@ -1424,67 +1357,62 @@ async fn remove_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<RemovalForm>,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::remark_removal_form_address(&id, &remark);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
     let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let said = match held_remark(&app, &id, &remark, &guard, &chrome, &headers).await {
-        Ok(said) => said,
-        Err(answer) => return answer,
-    };
+    let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
     let body = client::Removal::new(form.reason.trim());
-    match app
-        .api()
-        .delete_comment(&session, &id, &remark, &body)
-        .await
-    {
-        Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
-        Err(error) => {
-            let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-                Ok(subject) => subject,
-                Err(answer) => return answer,
-            };
-            render(
-                &guard,
-                StatusCode::UNPROCESSABLE_ENTITY,
-                html::page(
-                    &chrome,
-                    "Remove a remark",
-                    &html::remark_removal_page(&subject, &said, &chrome, Some(&error.to_string())),
-                ),
-            )
-        }
-    }
+    Ok(
+        match app
+            .api()
+            .delete_comment(&session, &id, &remark, &body)
+            .await
+        {
+            Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
+            Err(error) => {
+                let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+                render(
+                    &guard,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    html::page(
+                        &chrome,
+                        "Remove a remark",
+                        &html::remark_removal_page(
+                            &subject,
+                            &said,
+                            &chrome,
+                            Some(&error.to_string()),
+                        ),
+                    ),
+                )
+            }
+        },
+    )
 }
 
 async fn remark_restore_form(
     State(app): State<App>,
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::remark_restore_address(&id, &remark);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     let Some(_session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    let said = match held_remark(&app, &id, &remark, &guard, &chrome, &headers).await {
-        Ok(said) => said,
-        Err(answer) => return answer,
-    };
-    render(
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
+    Ok(render(
         &guard,
         StatusCode::OK,
         html::page(
@@ -1492,7 +1420,7 @@ async fn remark_restore_form(
             "Bring a remark back",
             &html::remark_restore_page(&subject, &said, &chrome, None),
         ),
-    )
+    ))
 }
 
 async fn restore_remark(
@@ -1500,51 +1428,53 @@ async fn restore_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<RestoreForm>,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::remark_restore_address(&id, &remark);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
     let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+        return Ok(sign_in_first(&guard, &address));
     };
-    let said = match held_remark(&app, &id, &remark, &guard, &chrome, &headers).await {
-        Ok(said) => said,
-        Err(answer) => return answer,
-    };
-    match app.api().restore_comment(&session, &id, &remark).await {
-        Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
-        Err(error) => {
-            let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-                Ok(subject) => subject,
-                Err(answer) => return answer,
-            };
-            render(
-                &guard,
-                StatusCode::UNPROCESSABLE_ENTITY,
-                html::page(
-                    &chrome,
-                    "Bring a remark back",
-                    &html::remark_restore_page(&subject, &said, &chrome, Some(&error.to_string())),
-                ),
-            )
-        }
-    }
+    let said = held_remark(&app, &id, &remark, &guard, &chrome, &headers).await?;
+    Ok(
+        match app.api().restore_comment(&session, &id, &remark).await {
+            Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
+            Err(error) => {
+                let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+                render(
+                    &guard,
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    html::page(
+                        &chrome,
+                        "Bring a remark back",
+                        &html::remark_restore_page(
+                            &subject,
+                            &said,
+                            &chrome,
+                            Some(&error.to_string()),
+                        ),
+                    ),
+                )
+            }
+        },
+    )
 }
 
-async fn history(State(app): State<App>, Path(id): Path<String>, headers: HeaderMap) -> Response {
+async fn history(
+    State(app): State<App>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::history_address(&id);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
-    match app.api().topic_history(&id).await {
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
+    Ok(match app.api().topic_history(&id).await {
         Ok(versions) => render(
             &guard,
             StatusCode::OK,
@@ -1559,34 +1489,31 @@ async fn history(State(app): State<App>, Path(id): Path<String>, headers: Header
             StatusCode::SERVICE_UNAVAILABLE,
             unavailable(&chrome, &error),
         ),
-    }
+    })
 }
 
 async fn difference(
     State(app): State<App>,
     Path((id, version)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, Response> {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
     let address = html::version_address(&id, &version);
     let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
-    let subject = match held_subject(&app, &id, &guard, &chrome, &headers).await {
-        Ok(subject) => subject,
-        Err(answer) => return answer,
-    };
+    let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let versions = match app.api().topic_history(&id).await {
         Ok(versions) => versions,
         Err(error) => {
-            return render(
+            return Ok(render(
                 &guard,
                 StatusCode::SERVICE_UNAVAILABLE,
                 unavailable(&chrome, &error),
-            );
+            ));
         }
     };
     let Some(known) = versions.iter().find(|known| known.id == version) else {
-        return render(
+        return Ok(render(
             &guard,
             StatusCode::NOT_FOUND,
             html::message(
@@ -1594,9 +1521,9 @@ async fn difference(
                 "No such version",
                 "This subject has no version at that address.",
             ),
-        );
+        ));
     };
-    match app.api().topic_difference(&id, &version).await {
+    Ok(match app.api().topic_difference(&id, &version).await {
         Ok(changes) => render(
             &guard,
             StatusCode::OK,
@@ -1611,7 +1538,7 @@ async fn difference(
             StatusCode::SERVICE_UNAVAILABLE,
             unavailable(&chrome, &error),
         ),
-    }
+    })
 }
 
 async fn held_subject(
@@ -2292,22 +2219,7 @@ async fn moderating(
     headers: &HeaderMap,
     token: Option<&str>,
 ) -> Result<Holding, Response> {
-    let guard = Guard::new(headers);
-    let theme = theme_of(headers, app);
-    let address = format!("/u/{username}");
-    let chrome = chrome_of(&guard, app, headers, theme, &address).await;
-    if !guard.allows(token) {
-        return Err(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
-    }
-    let Some(session) = session_of(headers) else {
-        return Err(sign_in_first(&guard, &address));
-    };
-    Ok(Holding {
-        guard,
-        chrome,
-        address,
-        session,
-    })
+    guarded(app, headers, token, &format!("/u/{username}")).await
 }
 
 fn text_of(raw: &Option<String>) -> &str {
@@ -2319,17 +2231,14 @@ async fn ban_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<BanForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let days = text_of(&form.days).parse::<u32>().ok();
     let outcome = app
         .api()
         .ban(&held.session, &username, text_of(&form.reason), days)
         .await;
-    settled(&held, "Ban an account", outcome)
+    Ok(settled(&held, "Ban an account", outcome))
 }
 
 async fn lift_the_ban(
@@ -2337,13 +2246,10 @@ async fn lift_the_ban(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().lift_ban(&held.session, &username).await;
-    settled(&held, "Lift a ban", outcome)
+    Ok(settled(&held, "Lift a ban", outcome))
 }
 
 async fn warn_account(
@@ -2351,16 +2257,13 @@ async fn warn_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ReasonForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .warn(&held.session, &username, text_of(&form.reason))
         .await;
-    settled(&held, "Warn an account", outcome)
+    Ok(settled(&held, "Warn an account", outcome))
 }
 
 async fn promote_account(
@@ -2368,13 +2271,10 @@ async fn promote_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().promote(&held.session, &username).await;
-    settled(&held, "Promote an account", outcome)
+    Ok(settled(&held, "Promote an account", outcome))
 }
 
 async fn set_standing(
@@ -2382,18 +2282,15 @@ async fn set_standing(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<StandingForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let role = text_of(&form.role);
     let outcome = match role {
         "user" | "corrector" | "moderator" => {
             app.api().set_role(&held.session, &username, role).await
         }
         _ => {
-            return render(
+            return Ok(render(
                 &held.guard,
                 StatusCode::UNPROCESSABLE_ENTITY,
                 html::message(
@@ -2401,10 +2298,10 @@ async fn set_standing(
                     "Standing",
                     "The board knows no such standing.",
                 ),
-            );
+            ));
         }
     };
-    settled(&held, "Set the standing", outcome)
+    Ok(settled(&held, "Set the standing", outcome))
 }
 
 async fn ignore_account(
@@ -2412,13 +2309,10 @@ async fn ignore_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().ignore(&held.session, &username).await;
-    settled(&held, "Ignore an account", outcome)
+    Ok(settled(&held, "Ignore an account", outcome))
 }
 
 async fn stop_ignoring_account(
@@ -2426,13 +2320,10 @@ async fn stop_ignoring_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().stop_ignoring(&held.session, &username).await;
-    settled(&held, "Stop ignoring an account", outcome)
+    Ok(settled(&held, "Stop ignoring an account", outcome))
 }
 
 async fn keep_remark(
@@ -2440,16 +2331,13 @@ async fn keep_remark(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<RemarkAboutForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .set_remark(&held.session, &username, text_of(&form.text))
         .await;
-    settled(&held, "Keep a remark", outcome)
+    Ok(settled(&held, "Keep a remark", outcome))
 }
 
 async fn take_remark_away(
@@ -2457,13 +2345,10 @@ async fn take_remark_away(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match moderating(&app, &username, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().clear_remark(&held.session, &username).await;
-    settled(&held, "Take a remark away", outcome)
+    Ok(settled(&held, "Take a remark away", outcome))
 }
 
 async fn remark_of(
@@ -2577,29 +2462,6 @@ async fn close_a_report(
     }
 }
 
-async fn administrating(
-    app: &App,
-    headers: &HeaderMap,
-    token: Option<&str>,
-    address: &str,
-) -> Result<Holding, Response> {
-    let guard = Guard::new(headers);
-    let theme = theme_of(headers, app);
-    let chrome = chrome_of(&guard, app, headers, theme, address).await;
-    if !guard.allows(token) {
-        return Err(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
-    }
-    let Some(session) = session_of(headers) else {
-        return Err(sign_in_first(&guard, address));
-    };
-    Ok(Holding {
-        guard,
-        chrome,
-        address: address.to_owned(),
-        session,
-    })
-}
-
 async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
     let guard = Guard::new(&headers);
     let theme = theme_of(&headers, &app);
@@ -2689,17 +2551,13 @@ async fn make_section(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<SectionForm>,
-) -> Response {
-    let held =
-        match administrating(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await {
-            Ok(held) => held,
-            Err(answer) => return answer,
-        };
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
         .create_section(&held.session, text_of(&form.slug), text_of(&form.title))
         .await;
-    settled(&held, "The section was not made", outcome)
+    Ok(settled(&held, "The section was not made", outcome))
 }
 
 async fn rename_section(
@@ -2707,17 +2565,13 @@ async fn rename_section(
     Path(slug): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TitleForm>,
-) -> Response {
-    let held =
-        match administrating(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await {
-            Ok(held) => held,
-            Err(answer) => return answer,
-        };
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
         .rename_section(&held.session, &slug, text_of(&form.title))
         .await;
-    settled(&held, "The section was not renamed", outcome)
+    Ok(settled(&held, "The section was not renamed", outcome))
 }
 
 async fn set_section_score(
@@ -2725,17 +2579,13 @@ async fn set_section_score(
     Path(slug): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ScoreForm>,
-) -> Response {
-    let held =
-        match administrating(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await {
-            Ok(held) => held,
-            Err(answer) => return answer,
-        };
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
         .set_section_score(&held.session, &slug, text_of(&form.score))
         .await;
-    settled(&held, "The score was not set", outcome)
+    Ok(settled(&held, "The score was not set", outcome))
 }
 
 async fn make_group(
@@ -2743,12 +2593,8 @@ async fn make_group(
     Path(section): Path<String>,
     headers: HeaderMap,
     Form(form): Form<GroupForm>,
-) -> Response {
-    let held =
-        match administrating(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await {
-            Ok(held) => held,
-            Err(answer) => return answer,
-        };
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
         .create_group(
@@ -2758,7 +2604,7 @@ async fn make_group(
             text_of(&form.slug),
         )
         .await;
-    settled(&held, "The group was not made", outcome)
+    Ok(settled(&held, "The group was not made", outcome))
 }
 
 async fn rename_group(
@@ -2766,30 +2612,22 @@ async fn rename_group(
     Path((section, group)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<NameForm>,
-) -> Response {
-    let held =
-        match administrating(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await {
-            Ok(held) => held,
-            Err(answer) => return answer,
-        };
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
         .rename_group(&held.session, &section, &group, text_of(&form.name))
         .await;
-    settled(&held, "The group was not renamed", outcome)
+    Ok(settled(&held, "The group was not renamed", outcome))
 }
 
 async fn run_maintenance(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held =
-        match administrating(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await {
-            Ok(held) => held,
-            Err(answer) => return answer,
-        };
-    match app.api().run_maintenance(&held.session).await {
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
+    Ok(match app.api().run_maintenance(&held.session).await {
         Ok(report) => render(
             &held.guard,
             StatusCode::OK,
@@ -2807,7 +2645,7 @@ async fn run_maintenance(
             StatusCode::UNPROCESSABLE_ENTITY,
             html::message(&held.chrome, "Maintenance", &error.to_string()),
         ),
-    }
+    })
 }
 
 async fn admin_invitations(
@@ -2861,20 +2699,16 @@ async fn issue_invitation(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match administrating(
+) -> Result<Response, Response> {
+    let held = guarded(
         &app,
         &headers,
         form.token.as_deref(),
         html::ADMIN_INVITATIONS_ADDRESS,
     )
-    .await
-    {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+    .await?;
     let outcome = app.api().issue_invitation(&held.session).await;
-    settled(&held, "The invitation was not issued", outcome)
+    Ok(settled(&held, "The invitation was not issued", outcome))
 }
 
 async fn admin_blocks(State(app): State<App>, headers: HeaderMap) -> Response {
@@ -2925,18 +2759,14 @@ async fn put_up_block(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<BlockForm>,
-) -> Response {
-    let held = match administrating(
+) -> Result<Response, Response> {
+    let held = guarded(
         &app,
         &headers,
         form.token.as_deref(),
         html::ADMIN_BLOCKS_ADDRESS,
     )
-    .await
-    {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+    .await?;
     let days = text_of(&form.days).parse::<u32>().ok();
     let outcome = app
         .api()
@@ -2947,7 +2777,7 @@ async fn put_up_block(
             days,
         )
         .await;
-    settled(&held, "The address was not blocked", outcome)
+    Ok(settled(&held, "The address was not blocked", outcome))
 }
 
 async fn lift_block(
@@ -2955,20 +2785,16 @@ async fn lift_block(
     Path(addr): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let held = match administrating(
+) -> Result<Response, Response> {
+    let held = guarded(
         &app,
         &headers,
         form.token.as_deref(),
         html::ADMIN_BLOCKS_ADDRESS,
     )
-    .await
-    {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+    .await?;
     let outcome = app.api().lift_address_block(&held.session, &addr).await;
-    settled(&held, "The address block was not lifted", outcome)
+    Ok(settled(&held, "The address block was not lifted", outcome))
 }
 
 async fn report_subject(
@@ -2976,11 +2802,8 @@ async fn report_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ReportForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .report_topic(
@@ -2990,7 +2813,7 @@ async fn report_subject(
             text_of(&form.reason),
         )
         .await;
-    settled(&held, "Report a subject", outcome)
+    Ok(settled(&held, "Report a subject", outcome))
 }
 
 async fn report_a_remark(
@@ -2998,11 +2821,8 @@ async fn report_a_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<ReportForm>,
-) -> Response {
-    let held = match holding(&app, &id, &headers, form.token.as_deref()).await {
-        Ok(held) => held,
-        Err(answer) => return answer,
-    };
+) -> Result<Response, Response> {
+    let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
         .report_comment(
@@ -3013,7 +2833,7 @@ async fn report_a_remark(
             text_of(&form.reason),
         )
         .await;
-    settled(&held, "Report a remark", outcome)
+    Ok(settled(&held, "Report a remark", outcome))
 }
 
 async fn warnings(State(app): State<App>, headers: HeaderMap) -> Response {
