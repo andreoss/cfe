@@ -294,12 +294,13 @@ fn every_visible_control_is_labelled(body: &str) -> bool {
 
 fn wayfinding_and_pager_are_named(body: &str) -> bool {
     (!body.contains("<nav class=\"ways\"") || body.contains("<nav class=\"ways\" aria-label"))
-        && (!body.contains("<nav class=\"pager\"") || body.contains("<nav class=\"pager\" aria-label"))
+        && (!body.contains("<nav class=\"pager\"")
+            || body.contains("<nav class=\"pager\" aria-label"))
 }
 
 const VOID_ELEMENTS: [&str; 14] = [
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param",
-    "source", "track", "wbr",
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
 ];
 
 fn tags_are_balanced(body: &str) -> bool {
