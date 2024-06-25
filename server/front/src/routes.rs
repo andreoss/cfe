@@ -585,25 +585,14 @@ async fn remove_picture(
     Path((id, picture_id)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let address = format!("/topics/{}/images", client::encode_path(&id));
-    let (guard, chrome) = opened(&app, &headers, &address).await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
-    };
-    match app.api().remove_image(&session, &id, &picture_id).await {
-        Ok(()) => went(&guard, &None, &address),
-        Err(error) => said(
-            &guard,
-            &chrome,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The picture was not taken down",
-            &error.to_string(),
-        ),
-    }
+) -> Result<Response, Response> {
+    let address = html::pictures_address(&id);
+    let held = guarded(&app, &headers, form.token.as_deref(), &address).await?;
+    let outcome = app
+        .api()
+        .remove_image(&held.session, &id, &picture_id)
+        .await;
+    Ok(settled(&held, "The picture was not taken down", outcome))
 }
 
 #[derive(Deserialize)]
@@ -1671,24 +1660,10 @@ async fn read_notification(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let (guard, chrome) = opened(&app, &headers, "/notifications").await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, "/notifications");
-    };
-    match app.api().mark_read(&session, &id).await {
-        Ok(()) => went(&guard, &None, "/notifications"),
-        Err(error) => said(
-            &guard,
-            &chrome,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The notice was not marked read",
-            &error.to_string(),
-        ),
-    }
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), "/notifications").await?;
+    let outcome = app.api().mark_read(&held.session, &id).await;
+    Ok(settled(&held, "The notice was not marked read", outcome))
 }
 
 async fn archive_month(
@@ -1758,25 +1733,16 @@ async fn follow_tag(
     Path(name): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let address = tag_address(&name, 1);
-    let (guard, chrome) = opened(&app, &headers, &address).await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
-    };
-    match app.api().follow_tag(&session, &name).await {
-        Ok(()) => went(&guard, &None, &address),
-        Err(error) => said(
-            &guard,
-            &chrome,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The tag was not taken up",
-            &error.to_string(),
-        ),
-    }
+) -> Result<Response, Response> {
+    let held = guarded(
+        &app,
+        &headers,
+        form.token.as_deref(),
+        &tag_address(&name, 1),
+    )
+    .await?;
+    let outcome = app.api().follow_tag(&held.session, &name).await;
+    Ok(settled(&held, "The tag was not taken up", outcome))
 }
 
 async fn unfollow_tag(
@@ -1784,25 +1750,16 @@ async fn unfollow_tag(
     Path(name): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let address = tag_address(&name, 1);
-    let (guard, chrome) = opened(&app, &headers, &address).await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
-    };
-    match app.api().unfollow_tag(&session, &name).await {
-        Ok(()) => went(&guard, &None, &address),
-        Err(error) => said(
-            &guard,
-            &chrome,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The tag was not left",
-            &error.to_string(),
-        ),
-    }
+) -> Result<Response, Response> {
+    let held = guarded(
+        &app,
+        &headers,
+        form.token.as_deref(),
+        &tag_address(&name, 1),
+    )
+    .await?;
+    let outcome = app.api().unfollow_tag(&held.session, &name).await;
+    Ok(settled(&held, "The tag was not left", outcome))
 }
 
 #[derive(Deserialize)]
@@ -1817,30 +1774,20 @@ async fn describe_tag(
     Path(name): Path<String>,
     headers: HeaderMap,
     Form(form): Form<DescribeForm>,
-) -> Response {
-    let address = tag_address(&name, 1);
-    let (guard, chrome) = opened(&app, &headers, &address).await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
-    };
+) -> Result<Response, Response> {
+    let held = guarded(
+        &app,
+        &headers,
+        form.token.as_deref(),
+        &tag_address(&name, 1),
+    )
+    .await?;
     let words = nonempty(form.description.as_deref());
     let means = nonempty(form.means.as_deref());
-    match app
-        .describe_tag(&session, &name, words.as_deref(), means.as_deref())
-        .await
-    {
-        Ok(()) => went(&guard, &None, &address),
-        Err(error) => said(
-            &guard,
-            &chrome,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "The words were not kept",
-            &error.to_string(),
-        ),
-    }
+    let outcome = app
+        .describe_tag(&held.session, &name, words.as_deref(), means.as_deref())
+        .await;
+    Ok(settled(&held, "The words were not kept", outcome))
 }
 
 fn nonempty(raw: Option<&str>) -> Option<String> {
@@ -2146,24 +2093,10 @@ async fn close_a_report(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let (guard, chrome) = opened(&app, &headers, html::REPORTS_ADDRESS).await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, html::REPORTS_ADDRESS);
-    };
-    match app.api().close_report(&session, &id).await {
-        Ok(_) => see_other(&guard, html::REPORTS_ADDRESS),
-        Err(error) => said(
-            &guard,
-            &chrome,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Close a report",
-            &error.to_string(),
-        ),
-    }
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), html::REPORTS_ADDRESS).await?;
+    let outcome = app.api().close_report(&held.session, &id).await;
+    Ok(settled(&held, "Close a report", outcome))
 }
 
 async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
@@ -2527,18 +2460,12 @@ async fn acknowledge_warnings(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Response {
-    let (guard, chrome) = opened(&app, &headers, WARNINGS_ADDRESS).await;
-    if !guard.allows(form.token.as_deref()) {
-        return expired(&guard, &chrome);
-    }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, WARNINGS_ADDRESS);
-    };
-    match app.api().acknowledge_warnings(&session).await {
-        Ok(()) => see_other(&guard, WARNINGS_ADDRESS),
-        Err(error) => unavailable(&guard, &chrome, &error),
-    }
+) -> Result<Response, Response> {
+    let held = guarded(&app, &headers, form.token.as_deref(), WARNINGS_ADDRESS).await?;
+    Ok(match app.api().acknowledge_warnings(&held.session).await {
+        Ok(()) => see_other(&held.guard, WARNINGS_ADDRESS),
+        Err(error) => unavailable(&held.guard, &held.chrome, &error),
+    })
 }
 
 async fn avatar(State(app): State<App>, Path(username): Path<String>) -> Response {
