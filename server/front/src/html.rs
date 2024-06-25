@@ -13,6 +13,26 @@ pub const ADMIN_ADDRESS: &str = "/admin";
 pub const ADMIN_INVITATIONS_ADDRESS: &str = "/admin/invitations";
 pub const ADMIN_BLOCKS_ADDRESS: &str = "/admin/blocks";
 
+fn under(id: &str, tail: &str) -> String {
+    format!("/topics/{}{tail}", client::encode_path(id))
+}
+
+fn under_remark(topic: &str, remark: &str, tail: &str) -> String {
+    format!(
+        "/topics/{}/comments/{}{tail}",
+        client::encode_path(topic),
+        client::encode_path(remark)
+    )
+}
+
+fn under_picture(topic: &str, picture: &str, tail: &str) -> String {
+    format!(
+        "/topics/{}/images/{}{tail}",
+        client::encode_path(topic),
+        client::encode_path(picture)
+    )
+}
+
 pub fn escape(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     for character in raw.chars() {
@@ -913,11 +933,11 @@ pub fn picture_page(subject: &Subject, pictures: &[Image], chrome: &Chrome) -> S
 }
 
 pub fn subject_address(id: &str) -> String {
-    format!("/topics/{}", client::encode_path(id))
+    under(id, "")
 }
 
 pub fn pictures_address(id: &str) -> String {
-    format!("/topics/{}/images", client::encode_path(id))
+    under(id, "/images")
 }
 
 fn subject_pictures(subject: &Subject, view: &SubjectView) -> String {
@@ -1069,35 +1089,27 @@ pub fn reaction_bar(view: &ReactionView<'_>) -> String {
 }
 
 pub fn poll_form_address(id: &str) -> String {
-    format!("/topics/{}/poll/new", client::encode_path(id))
+    under(id, "/poll/new")
 }
 
 pub fn vote_address(id: &str) -> String {
-    format!("/topics/{}/poll/vote", client::encode_path(id))
+    under(id, "/poll/vote")
 }
 
 pub fn react_address(id: &str) -> String {
-    format!("/topics/{}/react", client::encode_path(id))
+    under(id, "/react")
 }
 
 pub fn clear_reaction_address(id: &str) -> String {
-    format!("/topics/{}/reactions/clear", client::encode_path(id))
+    under(id, "/reactions/clear")
 }
 
 pub fn remark_react_address(topic_id: &str, remark_id: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/react",
-        client::encode_path(topic_id),
-        client::encode_path(remark_id)
-    )
+    under_remark(topic_id, remark_id, "/react")
 }
 
 pub fn remark_clear_address(topic_id: &str, remark_id: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/reactions/clear",
-        client::encode_path(topic_id),
-        client::encode_path(remark_id)
-    )
+    under_remark(topic_id, remark_id, "/reactions/clear")
 }
 
 pub fn poll_form_page(subject: &Subject, chrome: &Chrome, problem: Option<&str>) -> String {
@@ -1124,7 +1136,7 @@ pub fn poll_form_page(subject: &Subject, chrome: &Chrome, problem: Option<&str>)
 }
 
 pub fn poll_create_address(id: &str) -> String {
-    format!("/topics/{}/poll", client::encode_path(id))
+    under(id, "/poll")
 }
 
 fn subject_life(subject: &Subject, view: &SubjectView) -> String {
@@ -1261,47 +1273,39 @@ fn group_options(groups: &[Group], chosen: Option<&str>) -> String {
 }
 
 pub fn publish_address(id: &str) -> String {
-    format!("/topics/{}/publish", client::encode_path(id))
+    under(id, "/publish")
 }
 
 pub fn sticky_address(id: &str) -> String {
-    format!("/topics/{}/sticky", client::encode_path(id))
+    under(id, "/sticky")
 }
 
 pub fn front_address(id: &str) -> String {
-    format!("/topics/{}/front", client::encode_path(id))
+    under(id, "/front")
 }
 
 pub fn commit_address(id: &str) -> String {
-    format!("/topics/{}/commit", client::encode_path(id))
+    under(id, "/commit")
 }
 
 pub fn postscore_address(id: &str) -> String {
-    format!("/topics/{}/score", client::encode_path(id))
+    under(id, "/score")
 }
 
 pub fn move_address(id: &str) -> String {
-    format!("/topics/{}/group", client::encode_path(id))
+    under(id, "/group")
 }
 
 pub fn resolved_address(id: &str) -> String {
-    format!("/topics/{}/resolved", client::encode_path(id))
+    under(id, "/resolved")
 }
 
 pub fn picture_address(topic_id: &str, image_id: &str) -> String {
-    format!(
-        "/topics/{}/images/{}",
-        client::encode_path(topic_id),
-        client::encode_path(image_id)
-    )
+    under_picture(topic_id, image_id, "")
 }
 
 pub fn picture_removal_address(topic_id: &str, image_id: &str) -> String {
-    format!(
-        "/topics/{}/images/{}/remove",
-        client::encode_path(topic_id),
-        client::encode_path(image_id)
-    )
+    under_picture(topic_id, image_id, "/remove")
 }
 
 fn subject_actions(subject: &Subject, view: &SubjectView) -> String {
@@ -1360,11 +1364,11 @@ pub fn subject_form_address(slug: &str) -> String {
 }
 
 pub fn remark_form_address(id: &str) -> String {
-    format!("/topics/{}/comments", client::encode_path(id))
+    under(id, "/comments")
 }
 
 pub fn reply_address(id: &str) -> String {
-    format!("/topics/{}/reply", client::encode_path(id))
+    under(id, "/reply")
 }
 
 pub fn remark_form_page(
@@ -1436,7 +1440,7 @@ pub fn subject_edit_page(subject: &Subject, chrome: &Chrome, problem: Option<&st
 }
 
 pub fn subject_edit_address(id: &str) -> String {
-    format!("/topics/{}/edit", client::encode_path(id))
+    under(id, "/edit")
 }
 
 pub fn remark_edit_page(
@@ -1470,11 +1474,7 @@ pub fn remark_edit_page(
 }
 
 pub fn remark_edit_address(topic: &str, remark: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/edit",
-        client::encode_path(topic),
-        client::encode_path(remark)
-    )
+    under_remark(topic, remark, "/edit")
 }
 
 pub fn removal_page(subject: &Subject, chrome: &Chrome, problem: Option<&str>) -> String {
@@ -1542,27 +1542,19 @@ fn removal_form(
 }
 
 pub fn removal_address(id: &str) -> String {
-    format!("/topics/{}/delete", client::encode_path(id))
+    under(id, "/delete")
 }
 
 pub fn removal_form_address(id: &str) -> String {
-    format!("/topics/{}/remove", client::encode_path(id))
+    under(id, "/remove")
 }
 
 pub fn remark_removal_address(topic: &str, remark: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/delete",
-        client::encode_path(topic),
-        client::encode_path(remark)
-    )
+    under_remark(topic, remark, "/delete")
 }
 
 pub fn remark_removal_form_address(topic: &str, remark: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/remove",
-        client::encode_path(topic),
-        client::encode_path(remark)
-    )
+    under_remark(topic, remark, "/remove")
 }
 
 pub fn restore_page(subject: &Subject, chrome: &Chrome, problem: Option<&str>) -> String {
@@ -1628,15 +1620,11 @@ fn restore_form(
 }
 
 pub fn restore_address(id: &str) -> String {
-    format!("/topics/{}/restore", client::encode_path(id))
+    under(id, "/restore")
 }
 
 pub fn remark_restore_address(topic: &str, remark: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/restore",
-        client::encode_path(topic),
-        client::encode_path(remark)
-    )
+    under_remark(topic, remark, "/restore")
 }
 
 pub fn history_page(subject: &Subject, versions: &[Version]) -> String {
@@ -1670,7 +1658,7 @@ pub fn history_page(subject: &Subject, versions: &[Version]) -> String {
 }
 
 pub fn history_address(id: &str) -> String {
-    format!("/topics/{}/history", client::encode_path(id))
+    under(id, "/history")
 }
 
 pub fn difference_page(subject: &Subject, version: &Version, changes: &[Change]) -> String {
@@ -2308,15 +2296,11 @@ fn report_form(id: &str, token: &str, action: &str, legend: &str) -> String {
 }
 
 pub fn report_address(topic: &str) -> String {
-    format!("/topics/{}/report", client::encode_path(topic))
+    under(topic, "/report")
 }
 
 pub fn remark_report_address(topic: &str, remark: &str) -> String {
-    format!(
-        "/topics/{}/comments/{}/report",
-        client::encode_path(topic),
-        client::encode_path(remark)
-    )
+    under_remark(topic, remark, "/report")
 }
 
 pub fn report_close_address(id: &str) -> String {

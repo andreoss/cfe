@@ -3190,43 +3190,6 @@ fn session_of(headers: &HeaderMap) -> Option<String> {
     cookie_of(headers, SESSION_COOKIE)
 }
 
-fn topic_address(id: &str, page: u32) -> String {
-    if page <= 1 {
-        format!("/topics/{}", client::encode_path(id))
-    } else {
-        format!("/topics/{}?page={}", client::encode_path(id), page)
-    }
-}
-
-fn reports_address(page: u32) -> String {
-    if page <= 1 {
-        html::REPORTS_ADDRESS.to_owned()
-    } else {
-        format!("{}?page={}", html::REPORTS_ADDRESS, page)
-    }
-}
-
-fn profile_address(username: &str) -> String {
-    format!("/u/{}", client::encode_path(username))
-}
-
-fn tag_address(name: &str, page: u32) -> String {
-    if page <= 1 {
-        format!("/tags/{}", client::encode_path(name))
-    } else {
-        format!("/tags/{}?page={}", client::encode_path(name), page)
-    }
-}
-
-fn archive_address(year: i32, month: u8, page: u32) -> String {
-    let address = html::archive_month_address(year, month);
-    if page <= 1 {
-        address
-    } else {
-        format!("{address}?page={page}")
-    }
-}
-
 fn kept_address(address: &str, page: u32) -> String {
     if page <= 1 {
         address.to_owned()
@@ -3235,12 +3198,28 @@ fn kept_address(address: &str, page: u32) -> String {
     }
 }
 
+fn topic_address(id: &str, page: u32) -> String {
+    kept_address(&html::subject_address(id), page)
+}
+
+fn reports_address(page: u32) -> String {
+    kept_address(html::REPORTS_ADDRESS, page)
+}
+
+fn profile_address(username: &str) -> String {
+    format!("/u/{}", client::encode_path(username))
+}
+
+fn tag_address(name: &str, page: u32) -> String {
+    kept_address(&format!("/tags/{}", client::encode_path(name)), page)
+}
+
+fn archive_address(year: i32, month: u8, page: u32) -> String {
+    kept_address(&html::archive_month_address(year, month), page)
+}
+
 fn section_address(slug: &str, page: u32) -> String {
-    if page <= 1 {
-        format!("/sections/{}", client::encode_path(slug))
-    } else {
-        format!("/sections/{}?page={}", client::encode_path(slug), page)
-    }
+    kept_address(&format!("/sections/{}", client::encode_path(slug)), page)
 }
 
 fn page_of(raw: Option<&str>) -> u32 {
