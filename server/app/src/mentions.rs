@@ -4,7 +4,6 @@ use domain::{
 };
 use time::OffsetDateTime;
 
-#[allow(clippy::too_many_arguments)]
 pub async fn notify_mentioned(
     users: &(impl UserRepository + ?Sized),
     notifications: &(impl NotificationRepository + ?Sized),

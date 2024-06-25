@@ -16,7 +16,6 @@ fn may_edit(user: &User, author_id: domain::UserId) -> bool {
     user.id() == author_id || user.role().may_correct()
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn edit_topic(
     topics: &(impl TopicRepository + ?Sized),
     versions: &(impl VersionRepository + ?Sized),

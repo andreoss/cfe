@@ -1,3 +1,4 @@
+use crate::ranking::{SEARCH_LIMIT, arrange};
 use crate::topic_repository::{SELECT_COLUMNS, TopicRow, to_topic};
 use app::SearchRepository;
 use domain::{Body, Comment, CommentId, ContentItem, Criteria, Order, Revision, TopicId, UserId};
@@ -13,8 +14,6 @@ impl PgSearchRepository {
         Self { pool }
     }
 }
-
-const LIMIT: i64 = 50;
 
 #[derive(FromRow)]
 struct RankedTopic {
@@ -53,16 +52,6 @@ fn ordering(order: Order) -> &'static str {
     }
 }
 
-fn arrange(order: Order, mut ranked: Vec<(f32, ContentItem)>) -> Vec<ContentItem> {
-    match order {
-        Order::Relevance => ranked.sort_by(|a, b| b.0.total_cmp(&a.0)),
-        Order::Newest => ranked.sort_by(|a, b| b.1.written_at().cmp(&a.1.written_at())),
-        Order::Oldest => ranked.sort_by_key(|a| a.1.written_at()),
-    }
-    ranked.truncate(LIMIT as usize);
-    ranked.into_iter().map(|(_, hit)| hit).collect()
-}
-
 #[async_trait::async_trait]
 impl SearchRepository for PgSearchRepository {
     async fn search(&self, criteria: &Criteria) -> Vec<ContentItem> {
@@ -79,7 +68,7 @@ impl SearchRepository for PgSearchRepository {
                  ORDER BY {by} LIMIT $2"
             ))
             .bind(query.as_str())
-            .bind(LIMIT)
+            .bind(SEARCH_LIMIT)
             .fetch_all(&self.pool)
             .await
             .expect("query search topics")
@@ -98,7 +87,7 @@ impl SearchRepository for PgSearchRepository {
                  ORDER BY {by} LIMIT $2"
             ))
             .bind(query.as_str())
-            .bind(LIMIT)
+            .bind(SEARCH_LIMIT)
             .fetch_all(&self.pool)
             .await
             .expect("query search comments")
@@ -123,6 +112,6 @@ impl SearchRepository for PgSearchRepository {
             ));
             ranked.push((row.rank, hit));
         }
-        arrange(criteria.order(), ranked)
+        arrange(criteria.order(), ranked, |a, b| b.0.total_cmp(&a.0))
     }
 }

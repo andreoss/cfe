@@ -47,8 +47,6 @@ impl ActivityRepository for MySqlActivityRepository {
             let created_at = row.created_at;
             dated.push((created_at, ContentItem::Comment(to_comment(row))));
         }
-        dated.sort_by(|a, b| b.0.cmp(&a.0));
-        dated.truncate(limit as usize);
-        dated.into_iter().map(|(_, item)| item).collect()
+        crate::ranking::newest_first(dated, limit)
     }
 }

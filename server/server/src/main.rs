@@ -19,6 +19,7 @@ mod mysql;
 mod notification_repository;
 mod poll_repository;
 mod postgres;
+mod ranking;
 mod reaction_repository;
 mod remark_repository;
 mod report_repository;

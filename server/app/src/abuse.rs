@@ -568,7 +568,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_address_ceiling_is_looser_than_the_account_limit() {
-        assert!(RATE_LIMIT_MAX > ACCOUNT_RATE_LIMIT_MAX);
+        const { assert!(RATE_LIMIT_MAX > ACCOUNT_RATE_LIMIT_MAX) };
     }
 
     #[tokio::test]

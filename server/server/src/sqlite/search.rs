@@ -1,3 +1,4 @@
+use crate::ranking::{SEARCH_LIMIT, arrange};
 use crate::sqlite::comment::{COMMENT_COLUMNS, CommentRow, comment_row, to_comment};
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic, topic_row};
@@ -14,8 +15,6 @@ impl SqliteSearchRepository {
         Self { db }
     }
 }
-
-const LIMIT: i64 = 50;
 
 pub fn like_pattern(raw: &str) -> String {
     let mut escaped = String::with_capacity(raw.len());
@@ -36,18 +35,6 @@ pub fn ordering(order: Order, rank: &str) -> String {
     }
 }
 
-fn arrange(order: Order, mut ranked: Vec<(i32, ContentItem)>) -> Vec<ContentItem> {
-    match order {
-        Order::Relevance => {
-            ranked.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.written_at().cmp(&a.1.written_at())))
-        }
-        Order::Newest => ranked.sort_by(|a, b| b.1.written_at().cmp(&a.1.written_at())),
-        Order::Oldest => ranked.sort_by_key(|a| a.1.written_at()),
-    }
-    ranked.truncate(LIMIT as usize);
-    ranked.into_iter().map(|(_, item)| item).collect()
-}
-
 const TOPIC_RANK: &str = "CASE WHEN lower(title) LIKE ? ESCAPE '\\' THEN 2 ELSE 1 END";
 
 #[async_trait::async_trait]
@@ -61,7 +48,7 @@ impl SearchRepository for SqliteSearchRepository {
                 Value::Text(pattern.clone()),
                 Value::Text(pattern.clone()),
                 Value::Text(pattern.clone()),
-                Value::Integer(LIMIT),
+                Value::Integer(SEARCH_LIMIT),
             ];
             self.db
                 .call(move |conn| {
@@ -92,7 +79,7 @@ impl SearchRepository for SqliteSearchRepository {
                 Order::Oldest => "created_at ASC",
                 _ => "created_at DESC",
             };
-            let params = [Value::Text(pattern), Value::Integer(LIMIT)];
+            let params = [Value::Text(pattern), Value::Integer(SEARCH_LIMIT)];
             self.db
                 .call(move |conn| {
                     let mut stmt = conn
@@ -121,7 +108,9 @@ impl SearchRepository for SqliteSearchRepository {
         for row in comment_rows {
             ranked.push((1, ContentItem::Comment(to_comment(row))));
         }
-        arrange(order, ranked)
+        arrange(order, ranked, |a, b| {
+            b.0.cmp(&a.0).then(b.1.written_at().cmp(&a.1.written_at()))
+        })
     }
 }
 

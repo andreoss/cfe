@@ -78,8 +78,6 @@ impl ActivityRepository for PgActivityRepository {
                 )),
             ));
         }
-        dated.sort_by(|a, b| b.0.cmp(&a.0));
-        dated.truncate(limit as usize);
-        dated.into_iter().map(|(_, item)| item).collect()
+        crate::ranking::newest_first(dated, limit)
     }
 }

@@ -1,3 +1,5 @@
+#![allow(clippy::too_many_arguments)]
+
 mod abuse;
 mod account;
 mod activity;

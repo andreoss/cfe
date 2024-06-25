@@ -70,7 +70,7 @@ pub async fn months_with_topics(topics: &(impl TopicRepository + ?Sized)) -> Vec
             None => counted.push(MonthCount { month, topics: 1 }),
         }
     }
-    counted.sort_by(|a, b| b.month.cmp(&a.month));
+    counted.sort_by_key(|entry| std::cmp::Reverse(entry.month));
     counted
 }
 

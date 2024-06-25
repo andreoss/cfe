@@ -1,5 +1,6 @@
 use crate::mysql::comment::{COMMENT_COLUMNS, CommentRow, to_comment};
 use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic};
+use crate::ranking::{SEARCH_LIMIT, arrange};
 use app::SearchRepository;
 use domain::{ContentItem, Criteria, Order};
 use sqlx::{FromRow, MySqlPool};
@@ -13,8 +14,6 @@ impl MySqlSearchRepository {
         Self { pool }
     }
 }
-
-const LIMIT: i64 = 50;
 
 #[derive(FromRow)]
 struct RankedTopic {
@@ -38,16 +37,6 @@ fn ordering(order: Order) -> &'static str {
     }
 }
 
-fn arrange(order: Order, mut ranked: Vec<(f32, ContentItem)>) -> Vec<ContentItem> {
-    match order {
-        Order::Relevance => ranked.sort_by(|a, b| b.0.total_cmp(&a.0)),
-        Order::Newest => ranked.sort_by(|a, b| b.1.written_at().cmp(&a.1.written_at())),
-        Order::Oldest => ranked.sort_by_key(|a| a.1.written_at()),
-    }
-    ranked.truncate(LIMIT as usize);
-    ranked.into_iter().map(|(_, item)| item).collect()
-}
-
 #[async_trait::async_trait]
 impl SearchRepository for MySqlSearchRepository {
     async fn search(&self, criteria: &Criteria) -> Vec<ContentItem> {
@@ -61,7 +50,7 @@ impl SearchRepository for MySqlSearchRepository {
             ))
             .bind(query.as_str())
             .bind(query.as_str())
-            .bind(LIMIT)
+            .bind(SEARCH_LIMIT)
             .fetch_all(&self.pool)
             .await
             .expect("query search topics")
@@ -77,7 +66,7 @@ impl SearchRepository for MySqlSearchRepository {
             ))
             .bind(query.as_str())
             .bind(query.as_str())
-            .bind(LIMIT)
+            .bind(SEARCH_LIMIT)
             .fetch_all(&self.pool)
             .await
             .expect("query search comments")
@@ -93,6 +82,6 @@ impl SearchRepository for MySqlSearchRepository {
         for row in comment_rows {
             ranked.push((row.score, ContentItem::Comment(to_comment(row.comment))));
         }
-        arrange(criteria.order(), ranked)
+        arrange(criteria.order(), ranked, |a, b| b.0.total_cmp(&a.0))
     }
 }

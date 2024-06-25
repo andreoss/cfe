@@ -995,9 +995,11 @@ impl MailTokenRepository for FakeMailTokenRepo {
     }
 }
 
+type PostRecord = (UserId, Address, Option<ClientString>, OffsetDateTime);
+
 pub struct FakeAbuseRepo {
     blocks: Mutex<Vec<AddressBlock>>,
-    posts: Mutex<Vec<(UserId, Address, Option<ClientString>, OffsetDateTime)>>,
+    posts: Mutex<Vec<PostRecord>>,
     refs: Mutex<Vec<(Address, PostRef, OffsetDateTime)>>,
     failures: Mutex<Vec<(String, Address, OffsetDateTime)>>,
     seen: Mutex<Vec<(UserId, Address)>>,
