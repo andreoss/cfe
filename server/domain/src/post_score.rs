@@ -15,8 +15,9 @@ pub const NO_COMMENTS: i32 = 10_001;
 #[derive(Debug, PartialEq, Eq)]
 pub struct PostScoreError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PostScore {
+    #[default]
     Unrestricted,
     Registered,
     Floor(i32),
@@ -100,12 +101,6 @@ impl PostScore {
             PostScore::ModeratorsOnly => is_moderator,
             PostScore::NoComments => false,
         }
-    }
-}
-
-impl Default for PostScore {
-    fn default() -> Self {
-        PostScore::Unrestricted
     }
 }
 

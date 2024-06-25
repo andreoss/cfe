@@ -47,6 +47,7 @@ impl Comment {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         id: CommentId,
         topic_id: TopicId,

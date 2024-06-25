@@ -14,8 +14,9 @@ impl NotificationId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum NotificationKind {
+    #[default]
     Reply,
     Watch,
     Mention,
@@ -44,12 +45,6 @@ impl NotificationKind {
 
     pub fn all() -> [Self; 3] {
         [Self::Reply, Self::Watch, Self::Mention]
-    }
-}
-
-impl Default for NotificationKind {
-    fn default() -> Self {
-        Self::Reply
     }
 }
 

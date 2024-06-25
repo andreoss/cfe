@@ -64,6 +64,7 @@ impl Topic {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn from_parts(
         id: TopicId,
         section_id: SectionId,

@@ -48,8 +48,9 @@ impl Ban {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum BlockMode {
+    #[default]
     Refuse,
     Challenge,
     Allow,
@@ -78,12 +79,6 @@ impl BlockMode {
 
     pub fn all() -> [Self; 3] {
         [Self::Refuse, Self::Challenge, Self::Allow]
-    }
-}
-
-impl Default for BlockMode {
-    fn default() -> Self {
-        Self::Refuse
     }
 }
 
