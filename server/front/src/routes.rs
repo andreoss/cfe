@@ -1,7 +1,7 @@
 use axum::{
     Form, Router,
     extract::{Multipart, Path, Query, Request, State},
-    http::{HeaderMap, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{Next, from_fn_with_state},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -1479,21 +1479,7 @@ fn tags_of(raw: &str) -> Vec<String> {
 }
 
 fn see_other(guard: &Guard, address: &str) -> Response {
-    match guard.set_cookie() {
-        Some(cookie) => (
-            StatusCode::SEE_OTHER,
-            [
-                (header::SET_COOKIE, cookie),
-                (header::LOCATION, address.to_owned()),
-            ],
-        )
-            .into_response(),
-        None => (
-            StatusCode::SEE_OTHER,
-            [(header::LOCATION, address.to_owned())],
-        )
-            .into_response(),
-    }
+    went(guard, &None, address)
 }
 
 async fn section_feed(
@@ -2932,38 +2918,9 @@ fn home_of(account: Option<&str>) -> String {
 }
 
 fn went(guard: &Guard, cookie: &Option<String>, address: &str) -> Response {
-    match (guard.set_cookie(), cookie) {
-        (Some(token), Some(session)) => (
-            StatusCode::SEE_OTHER,
-            [
-                (header::SET_COOKIE, token),
-                (header::SET_COOKIE, session.clone()),
-                (header::LOCATION, address.to_owned()),
-            ],
-        )
-            .into_response(),
-        (Some(token), None) => (
-            StatusCode::SEE_OTHER,
-            [
-                (header::SET_COOKIE, token),
-                (header::LOCATION, address.to_owned()),
-            ],
-        )
-            .into_response(),
-        (None, Some(session)) => (
-            StatusCode::SEE_OTHER,
-            [
-                (header::SET_COOKIE, session.clone()),
-                (header::LOCATION, address.to_owned()),
-            ],
-        )
-            .into_response(),
-        (None, None) => (
-            StatusCode::SEE_OTHER,
-            [(header::LOCATION, address.to_owned())],
-        )
-            .into_response(),
-    }
+    let mut parts = cookies(guard, cookie.as_deref());
+    parts.push((header::LOCATION, address.to_owned()));
+    headed(StatusCode::SEE_OTHER, parts, None)
 }
 
 fn mailed(chrome: &Chrome) -> String {
@@ -2975,15 +2932,7 @@ fn mailed(chrome: &Chrome) -> String {
 }
 
 fn sign_in_first(guard: &Guard, address: &str) -> Response {
-    let location = format!("/sign-in?return_to={address}");
-    match guard.set_cookie() {
-        Some(cookie) => (
-            StatusCode::SEE_OTHER,
-            [(header::SET_COOKIE, cookie), (header::LOCATION, location)],
-        )
-            .into_response(),
-        None => (StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response(),
-    }
+    went(guard, &None, &format!("/sign-in?return_to={address}"))
 }
 
 fn not_yours(chrome: &Chrome) -> String {
@@ -3117,25 +3066,25 @@ async fn sign_out(
     };
     let cookie = gone
         .unwrap_or_else(|| format!("{SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"));
-    (
+    headed(
         StatusCode::SEE_OTHER,
-        [
+        vec![
             (header::SET_COOKIE, cookie),
             (header::LOCATION, "/".to_owned()),
         ],
+        None,
     )
-        .into_response()
 }
 
 fn signed_in(session: &client::Session, address: &str) -> Response {
-    (
+    headed(
         StatusCode::SEE_OTHER,
-        [
+        vec![
             (header::SET_COOKIE, session.cookie().to_owned()),
             (header::LOCATION, address.to_owned()),
         ],
+        None,
     )
-        .into_response()
 }
 
 fn expired(guard: &Guard, chrome: &Chrome) -> Response {
@@ -3236,11 +3185,37 @@ fn shown(guard: &Guard, chrome: &Chrome, title: &str, body: &str) -> Response {
     render(guard, StatusCode::OK, html::page(chrome, title, body))
 }
 
-fn render(guard: &Guard, status: StatusCode, body: String) -> Response {
-    match guard.set_cookie() {
-        Some(cookie) => (status, [(header::SET_COOKIE, cookie)], Html(body)).into_response(),
-        None => (status, Html(body)).into_response(),
+fn cookies(guard: &Guard, session: Option<&str>) -> Vec<(header::HeaderName, String)> {
+    let mut parts = Vec::new();
+    if let Some(token) = guard.set_cookie() {
+        parts.push((header::SET_COOKIE, token));
     }
+    if let Some(session) = session {
+        parts.push((header::SET_COOKIE, session.to_owned()));
+    }
+    parts
+}
+
+fn headed(
+    status: StatusCode,
+    parts: Vec<(header::HeaderName, String)>,
+    body: Option<String>,
+) -> Response {
+    let mut headers = HeaderMap::new();
+    for (name, value) in parts {
+        match HeaderValue::from_str(&value) {
+            Ok(value) => headers.append(name, value),
+            Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    }
+    match body {
+        Some(body) => (status, headers, Html(body)).into_response(),
+        None => (status, headers).into_response(),
+    }
+}
+
+fn render(guard: &Guard, status: StatusCode, body: String) -> Response {
+    headed(status, cookies(guard, None), Some(body))
 }
 
 #[derive(Deserialize)]
@@ -3276,14 +3251,14 @@ async fn set_theme(
         "theme={}; Path=/; Max-Age=31536000; SameSite=Lax",
         theme.name()
     );
-    (
+    headed(
         StatusCode::SEE_OTHER,
-        [
+        vec![
             (header::SET_COOKIE, cookie),
             (header::LOCATION, return_to(form.return_to.as_deref())),
         ],
+        None,
     )
-        .into_response()
 }
 
 async fn not_found(State(app): State<App>, headers: HeaderMap) -> Response {
