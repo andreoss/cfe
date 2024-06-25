@@ -199,11 +199,7 @@ async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
             StatusCode::OK,
             html::page(&chrome, "Sections", &html::section_list(&sections)),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -224,11 +220,7 @@ async fn section(
     let Some(board) = (match app.section(&slug).await {
         Ok(board) => board,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     }) else {
         return render(
@@ -247,11 +239,7 @@ async fn section(
             StatusCode::OK,
             html::page(&chrome, &board.title, &html::topic_list(&board, &topics)),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -268,11 +256,7 @@ async fn topic(
     let Some(subject) = (match app.subject(session.as_deref(), &id).await {
         Ok(subject) => subject,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     }) else {
         return render(
@@ -339,11 +323,7 @@ async fn topic(
                 ),
             )
         }
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -385,7 +365,7 @@ async fn guarded(
     let guard = Guard::new(headers);
     let chrome = chrome_of(&guard, app, headers, address).await;
     if !guard.allows(token) {
-        return Err(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Err(expired(&guard, &chrome));
     }
     let Some(session) = session_of(headers) else {
         return Err(sign_in_first(&guard, address));
@@ -525,11 +505,7 @@ async fn subject_pictures(
     let pictures = match app.api().images(&id).await {
         Ok(pictures) => pictures,
         Err(error) => {
-            return Ok(render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            ));
+            return Ok(unavailable(&guard, &chrome, &error));
         }
     };
     Ok(render(
@@ -584,7 +560,7 @@ async fn attach_picture(
         }
     };
     if !guard.allows(token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -626,7 +602,7 @@ async fn remove_picture(
     let address = format!("/topics/{}/images", client::encode_path(&id));
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -837,11 +813,7 @@ async fn subject_form(
     let Some(section) = (match app.section(&slug).await {
         Ok(section) => section,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     }) else {
         return render(
@@ -883,7 +855,7 @@ async fn add_subject(
     let address = html::subject_form_address(&slug);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -891,11 +863,7 @@ async fn add_subject(
     let Some(section) = (match app.section(&slug).await {
         Ok(section) => section,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     }) else {
         return render(
@@ -942,11 +910,7 @@ async fn reply_form(
     let Some(subject) = (match app.subject(session_of(&headers).as_deref(), &id).await {
         Ok(subject) => subject,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     }) else {
         return render(
@@ -998,7 +962,7 @@ async fn add_comment(
     let address = reply_address(&id, parent);
     let chrome = chrome_of(&guard, &app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -1082,7 +1046,7 @@ async fn edit_subject(
     let address = html::subject_edit_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Ok(expired(&guard, &chrome));
     }
     let Some(session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
@@ -1146,7 +1110,7 @@ async fn edit_remark(
     let address = html::remark_edit_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Ok(expired(&guard, &chrome));
     }
     let Some(session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
@@ -1210,7 +1174,7 @@ async fn remove_subject(
     let address = html::removal_form_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Ok(expired(&guard, &chrome));
     }
     let Some(session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
@@ -1267,7 +1231,7 @@ async fn restore_subject(
     let address = html::restore_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Ok(expired(&guard, &chrome));
     }
     let Some(session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
@@ -1319,7 +1283,7 @@ async fn remove_remark(
     let address = html::remark_removal_form_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Ok(expired(&guard, &chrome));
     }
     let Some(session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
@@ -1386,7 +1350,7 @@ async fn restore_remark(
     let address = html::remark_restore_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
+        return Ok(expired(&guard, &chrome));
     }
     let Some(session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
@@ -1434,11 +1398,7 @@ async fn history(
                 &html::history_page(&subject, &versions),
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     })
 }
 
@@ -1453,11 +1413,7 @@ async fn difference(
     let versions = match app.api().topic_history(&id).await {
         Ok(versions) => versions,
         Err(error) => {
-            return Ok(render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            ));
+            return Ok(unavailable(&guard, &chrome, &error));
         }
     };
     let Some(known) = versions.iter().find(|known| known.id == version) else {
@@ -1481,11 +1437,7 @@ async fn difference(
                 &html::difference_page(&subject, known, &changes),
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     })
 }
 
@@ -1507,11 +1459,7 @@ async fn held_subject(
                 "This board has no subject at that address.",
             ),
         )),
-        Err(error) => Err(render(
-            guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(chrome, &error),
-        )),
+        Err(error) => Err(unavailable(guard, chrome, &error)),
     }
 }
 
@@ -1529,11 +1477,7 @@ async fn held_remark(
         let remarks = match app.api().comments(topic, number, session.as_deref()).await {
             Ok(remarks) => remarks,
             Err(error) => {
-                return Err(render(
-                    guard,
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    unavailable(chrome, &error),
-                ));
+                return Err(unavailable(guard, chrome, &error));
             }
         };
         let known = remarks.items.into_iter().find(|said| said.id == id);
@@ -1704,11 +1648,7 @@ async fn search(
         match app.api().search(&criteria).await {
             Ok(hits) => Some(hits),
             Err(error) => {
-                return render(
-                    &guard,
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    unavailable(&chrome, &error),
-                );
+                return unavailable(&guard, &chrome, &error);
             }
         }
     };
@@ -1732,11 +1672,7 @@ async fn archive(State(app): State<App>, headers: HeaderMap) -> Response {
             StatusCode::OK,
             html::page(&chrome, "Archive", &html::archive_page(&months)),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1749,11 +1685,7 @@ async fn activity(State(app): State<App>, headers: HeaderMap) -> Response {
             StatusCode::OK,
             html::page(&chrome, "Activity", &html::activity_page(&hits)),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1774,11 +1706,7 @@ async fn bookmarks(
             StatusCode::OK,
             html::page(&chrome, "Bookmarks", &html::bookmarks_page(&topics)),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1799,11 +1727,7 @@ async fn watched(
             StatusCode::OK,
             html::page(&chrome, "Watched", &html::watched_page(&topics)),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1821,11 +1745,7 @@ async fn notifications(
     let notices = match app.api().notifications(&session, number).await {
         Ok(notices) => notices,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     };
     match app.api().followed_tags(&session).await {
@@ -1838,11 +1758,7 @@ async fn notifications(
                 &html::notifications_page(&notices, &tags, &chrome),
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1854,7 +1770,7 @@ async fn read_notification(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/notifications").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/notifications");
@@ -1905,11 +1821,7 @@ async fn archive_month(
                 "This board holds no month at that address.",
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1926,11 +1838,7 @@ async fn tag(
     let record = match app.api().tag(&name, session.as_deref()).await {
         Ok(record) => record,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     };
     match app
@@ -1947,11 +1855,7 @@ async fn tag(
                 &html::tag_page(&record, &topics, &chrome),
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -1964,7 +1868,7 @@ async fn follow_tag(
     let address = tag_address(&name, 1);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -1988,7 +1892,7 @@ async fn unfollow_tag(
     let address = tag_address(&name, 1);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -2019,7 +1923,7 @@ async fn describe_tag(
     let address = tag_address(&name, 1);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
@@ -2055,11 +1959,7 @@ async fn profile(
     let Some(profile) = (match app.profile(&username).await {
         Ok(profile) => profile,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     }) else {
         return render(
@@ -2347,11 +2247,7 @@ async fn reports(
                 ),
             )
         }
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -2363,7 +2259,7 @@ async fn close_a_report(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, html::REPORTS_ADDRESS).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, html::REPORTS_ADDRESS);
@@ -2387,11 +2283,7 @@ async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
     let sections = match app.api().sections().await {
         Ok(sections) => sections,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     };
     let mut views = Vec::with_capacity(sections.len());
@@ -2409,11 +2301,7 @@ async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
                         .collect();
                 }
                 Err(error) => {
-                    return render(
-                        &guard,
-                        StatusCode::SERVICE_UNAVAILABLE,
-                        unavailable(&chrome, &error),
-                    );
+                    return unavailable(&guard, &chrome, &error);
                 }
             }
         }
@@ -2576,11 +2464,7 @@ async fn admin_invitations(
     let required = match app.api().invitation_policy().await {
         Ok(policy) => policy.required,
         Err(error) => {
-            return render(
-                &guard,
-                StatusCode::SERVICE_UNAVAILABLE,
-                unavailable(&chrome, &error),
-            );
+            return unavailable(&guard, &chrome, &error);
         }
     };
     match app.api().invitations(&session, number).await {
@@ -2593,11 +2477,7 @@ async fn admin_invitations(
                 &html::invitation_page(&chrome, required, &invitations),
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -2643,11 +2523,7 @@ async fn admin_blocks(State(app): State<App>, headers: HeaderMap) -> Response {
                 &html::block_page(&chrome, &blocks),
             ),
         ),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -2765,11 +2641,7 @@ async fn warnings(State(app): State<App>, headers: HeaderMap) -> Response {
                 ),
             )
         }
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -2780,18 +2652,14 @@ async fn acknowledge_warnings(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, WARNINGS_ADDRESS).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, WARNINGS_ADDRESS);
     };
     match app.api().acknowledge_warnings(&session).await {
         Ok(()) => see_other(&guard, WARNINGS_ADDRESS),
-        Err(error) => render(
-            &guard,
-            StatusCode::SERVICE_UNAVAILABLE,
-            unavailable(&chrome, &error),
-        ),
+        Err(error) => unavailable(&guard, &chrome, &error),
     }
 }
 
@@ -2824,7 +2692,7 @@ async fn change_bio(
     let address = profile_address(&username);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return render(&guard, StatusCode::FORBIDDEN, not_yours(&chrome));
@@ -2898,7 +2766,7 @@ async fn change_password(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/password").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/settings/password");
@@ -2947,7 +2815,7 @@ async fn request_email(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/email").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/settings/email");
@@ -2979,7 +2847,7 @@ async fn confirm_email(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/email").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     match app.api().confirm_email(&form.code).await {
         Ok(user) => went(&guard, &None, &home_of(Some(&user.username))),
@@ -3015,7 +2883,7 @@ async fn deregister(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/settings/deregister").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/settings/deregister");
@@ -3059,7 +2927,7 @@ async fn request_reset(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/forgot").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     match app.api().request_reset(&form.email).await {
         Ok(()) => render(&guard, StatusCode::OK, mailed(&chrome)),
@@ -3113,7 +2981,7 @@ async fn confirm_reset(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/forgot/confirm").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     match app
         .api()
@@ -3158,7 +3026,7 @@ async fn activate(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/activate").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     match app.api().activate(&form.code).await {
         Ok(_) => render(
@@ -3277,7 +3145,7 @@ async fn register(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/register").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let mut body = client::RegisterBody::new(&form.username, &form.email, &form.password);
     if let Some(code) = form
@@ -3337,7 +3205,7 @@ async fn sign_in(
     let address = return_to(form.return_to.as_deref());
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     match app.api().sign_in(&form.username, &form.password).await {
         Ok(session) => signed_in(&session, &address),
@@ -3365,7 +3233,7 @@ async fn sign_out(
 ) -> Response {
     let (guard, chrome) = opened(&app, &headers, "/").await;
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let gone = match session_of(&headers) {
         Some(session) => app.sign_out(&session).await,
@@ -3394,16 +3262,24 @@ fn signed_in(session: &client::Session, address: &str) -> Response {
         .into_response()
 }
 
-fn expired(chrome: &Chrome) -> String {
-    html::message(
-        chrome,
-        "The form has expired",
-        "Send the form again from the page it came from.",
+fn expired(guard: &Guard, chrome: &Chrome) -> Response {
+    render(
+        guard,
+        StatusCode::FORBIDDEN,
+        html::message(
+            chrome,
+            "The form has expired",
+            "Send the form again from the page it came from.",
+        ),
     )
 }
 
-fn unavailable(chrome: &Chrome, error: &client::ClientError) -> String {
-    html::message(chrome, "The board is not answering", &error.to_string())
+fn unavailable(guard: &Guard, chrome: &Chrome, error: &client::ClientError) -> Response {
+    render(
+        guard,
+        StatusCode::SERVICE_UNAVAILABLE,
+        html::message(chrome, "The board is not answering", &error.to_string()),
+    )
 }
 
 async fn opened(app: &App, headers: &HeaderMap, return_to: &str) -> (Guard, Chrome) {
@@ -3521,7 +3397,7 @@ async fn set_theme(
         .await
         .return_to(&return_to(form.return_to.as_deref()));
     if !guard.allows(form.token.as_deref()) {
-        return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
+        return expired(&guard, &chrome);
     }
     let Some(theme) = Theme::parse(&form.theme) else {
         let known: Vec<&str> = Theme::ALL.iter().map(|theme| theme.name()).collect();
