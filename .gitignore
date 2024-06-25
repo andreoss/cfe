@@ -1,10 +1,8 @@
 target/
 node_modules/
-web/dist/
 .bsp/
 .idea/
 *.log
-.e2e-tmp/
 server/Cargo.lock
-web/README.md
 forum.db
+doc/Confidential.adoc

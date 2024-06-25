@@ -9,8 +9,8 @@ moderation, reputation, and abuse defence.
   * `domain` -- pure types, invariants, typed IDs
   * `app` -- use cases and repository ports
   * `server` -- HTTP API and per-vendor adapters
+  * `client` -- HTTP client of that API
   * `front` -- html-only presentation service
-- `web/` -- single-page application
 - `bdd/` -- end-to-end suites
 
 == Architecture
@@ -21,6 +21,10 @@ is chosen at startup from the `DATABASE_URL` scheme: SQLite (default),
 PostgreSQL (primary), MySQL. SQL is written per vendor; migrations apply
 on startup.
 
+Presentation is a separate service, `front`: server-rendered HTML with
+no scripting at all, reading the API over HTTP (ADR-0001). It holds no
+data and no rules of its own.
+
 == Run
 
 . Leave `DATABASE_URL` unset for a local run on SQLite (`forum.db` in
@@ -28,37 +32,22 @@ on startup.
   or a PostgreSQL/MySQL URL.
 . `cd server && cargo run -p server` -- binds to `BIND_ADDR`
   (default `127.0.0.1:8080`).
-. `cd web && npm run dev`.
 . `cd server && SERVER_URL=http://127.0.0.1:8080 cargo run -p front`
   -- the html-only presentation service, binds to `BIND_ADDR`
-  (default `127.0.0.1:8081`).
+  (default `127.0.0.1:8081`). `THEME` picks the default theme:
+  `light`, `classic`, `dark` or `contrast`.
 
 Behaviour knobs (`RATE_LIMIT_*`, `SLOW_MODE_*`, `CHALLENGE_*`,
 `INVITATION_REQUIRED`, ...) are configuration with defaults, settable
 without a rebuild.
 
-== Web development
-
-The single-page application is Vue 3 on Vite. Setup and day-to-day:
-
-```sh
-npm install
-npm run dev
-npm run build
-npm run test:unit
-```
-
-- TypeScript cannot read `.vue` types by itself; `vue-tsc` does the
-  type-check and needs the Volar extension in VS Code.
-- Configuration: see the Vite configuration reference.
-
 == Test
 
-- `cd server && cargo test` -- domain, app, adapter and front tests
+- `cd server && cargo test` -- domain, app, adapter, client and front
+  tests
 - `cd server && ./check-coverage.sh` -- coverage floor
 - `cd server && ./vendor-check.sh` -- runs the board on each storage
   vendor and checks `front` behind it
-- `cd web && npm run test:unit` -- frontend unit tests
 - `cd bdd && npm test` -- end-to-end suite against a running API
 
 == License
