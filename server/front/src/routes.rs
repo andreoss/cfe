@@ -168,9 +168,7 @@ async fn method_not_allowed(
     if response.status() != StatusCode::METHOD_NOT_ALLOWED {
         return response;
     }
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/").await;
+    let (guard, chrome) = opened(&app, &headers, "/").await;
     render(
         &guard,
         StatusCode::METHOD_NOT_ALLOWED,
@@ -194,9 +192,7 @@ async fn stylesheet() -> impl IntoResponse {
 }
 
 async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/").await;
+    let (guard, chrome) = opened(&app, &headers, "/").await;
     match app.api().sections().await {
         Ok(sections) => render(
             &guard,
@@ -222,11 +218,9 @@ async fn section(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = section_address(&slug, number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(board) = (match app.section(&slug).await {
         Ok(board) => board,
         Err(error) => {
@@ -267,11 +261,9 @@ async fn topic(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = topic_address(&id, number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let session = session_of(&headers);
     let Some(subject) = (match app.subject(session.as_deref(), &id).await {
         Ok(subject) => subject,
@@ -391,8 +383,7 @@ async fn guarded(
     address: &str,
 ) -> Result<Holding, Response> {
     let guard = Guard::new(headers);
-    let theme = theme_of(headers, app);
-    let chrome = chrome_of(&guard, app, headers, theme, address).await;
+    let chrome = chrome_of(&guard, app, headers, address).await;
     if !guard.allows(token) {
         return Err(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -528,10 +519,8 @@ async fn subject_pictures(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = format!("/topics/{}/images", client::encode_path(&id));
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let pictures = match app.api().images(&id).await {
         Ok(pictures) => pictures,
@@ -578,10 +567,8 @@ async fn attach_picture(
     headers: HeaderMap,
     multipart: Multipart,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = format!("/topics/{}/images", client::encode_path(&id));
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let (token, bytes) = match uploaded(multipart).await {
         Some(found) => found,
         None => {
@@ -636,10 +623,8 @@ async fn remove_picture(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = format!("/topics/{}/images", client::encode_path(&id));
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -684,10 +669,8 @@ async fn poll_form(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::poll_form_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     if app
         .api()
@@ -846,10 +829,8 @@ async fn subject_form(
     Path(slug): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::subject_form_address(&slug);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
     };
@@ -899,10 +880,8 @@ async fn add_subject(
     headers: HeaderMap,
     Form(form): Form<SubjectForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::subject_form_address(&slug);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -955,10 +934,8 @@ async fn reply_form(
     Query(query): Query<ReplyQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = reply_address(&id, query.parent.as_deref());
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return sign_in_first(&guard, &address);
     };
@@ -1013,14 +990,13 @@ async fn add_comment(
     Form(form): Form<RemarkForm>,
 ) -> Response {
     let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let parent = form
         .parent_id
         .as_deref()
         .map(str::trim)
         .filter(|parent| !parent.is_empty());
     let address = reply_address(&id, parent);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let chrome = chrome_of(&guard, &app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -1080,10 +1056,8 @@ async fn subject_edit_form(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::subject_edit_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
     };
@@ -1105,10 +1079,8 @@ async fn edit_subject(
     headers: HeaderMap,
     Form(form): Form<SubjectEditForm>,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::subject_edit_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -1147,10 +1119,8 @@ async fn remark_edit_form(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::remark_edit_address(&id, &remark);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
     };
@@ -1173,10 +1143,8 @@ async fn edit_remark(
     headers: HeaderMap,
     Form(form): Form<RemarkEditForm>,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::remark_edit_address(&id, &remark);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -1216,10 +1184,8 @@ async fn subject_removal_form(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::removal_form_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
     };
@@ -1241,10 +1207,8 @@ async fn remove_subject(
     headers: HeaderMap,
     Form(form): Form<RemovalForm>,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::removal_form_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -1277,10 +1241,8 @@ async fn subject_restore_form(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::restore_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
     };
@@ -1302,10 +1264,8 @@ async fn restore_subject(
     headers: HeaderMap,
     Form(form): Form<RestoreForm>,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::restore_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -1332,10 +1292,8 @@ async fn remark_removal_form(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::remark_removal_form_address(&id, &remark);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
     };
@@ -1358,10 +1316,8 @@ async fn remove_remark(
     headers: HeaderMap,
     Form(form): Form<RemovalForm>,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::remark_removal_form_address(&id, &remark);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -1403,10 +1359,8 @@ async fn remark_restore_form(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::remark_restore_address(&id, &remark);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
         return Ok(sign_in_first(&guard, &address));
     };
@@ -1429,10 +1383,8 @@ async fn restore_remark(
     headers: HeaderMap,
     Form(form): Form<RestoreForm>,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::remark_restore_address(&id, &remark);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return Ok(render(&guard, StatusCode::FORBIDDEN, expired(&chrome)));
     }
@@ -1469,10 +1421,8 @@ async fn history(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::history_address(&id);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     Ok(match app.api().topic_history(&id).await {
         Ok(versions) => render(
@@ -1497,10 +1447,8 @@ async fn difference(
     Path((id, version)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, Response> {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = html::version_address(&id, &version);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     let versions = match app.api().topic_history(&id).await {
         Ok(versions) => versions,
@@ -1673,8 +1621,7 @@ async fn section_feed(
     match feed {
         Some(feed) => xml_response(&feed),
         None => {
-            let theme = theme_of(&headers, &app);
-            let chrome = chrome_of(&guard, &app, &headers, theme, "/").await;
+            let chrome = chrome_of(&guard, &app, &headers, "/").await;
             render(
                 &guard,
                 StatusCode::NOT_FOUND,
@@ -1701,8 +1648,7 @@ async fn tag_feed(
     match feed {
         Some(feed) => xml_response(&feed),
         None => {
-            let theme = theme_of(&headers, &app);
-            let chrome = chrome_of(&guard, &app, &headers, theme, "/").await;
+            let chrome = chrome_of(&guard, &app, &headers, "/").await;
             render(
                 &guard,
                 StatusCode::NOT_FOUND,
@@ -1748,12 +1694,10 @@ async fn search(
     Query(query): Query<SearchQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let words = query.q.unwrap_or_default();
     let criteria = client::Criteria::parse(&words, query.scope.as_deref(), query.order.as_deref());
     let address = crate::search_address(&criteria);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let hits = if words.trim().is_empty() {
         None
     } else {
@@ -1780,9 +1724,7 @@ async fn search(
 }
 
 async fn archive(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/archive").await;
+    let (guard, chrome) = opened(&app, &headers, "/archive").await;
     let session = session_of(&headers);
     match app.api().archive(session.as_deref()).await {
         Ok(months) => render(
@@ -1799,9 +1741,7 @@ async fn archive(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 async fn activity(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/activity").await;
+    let (guard, chrome) = opened(&app, &headers, "/activity").await;
     let session = session_of(&headers);
     match app.api().activity(session.as_deref()).await {
         Ok(hits) => render(
@@ -1822,11 +1762,9 @@ async fn bookmarks(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = kept_address("/bookmarks", number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/bookmarks");
     };
@@ -1849,11 +1787,9 @@ async fn watched(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = kept_address("/watched", number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/watched");
     };
@@ -1876,11 +1812,9 @@ async fn notifications(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = kept_address("/notifications", number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, "/notifications");
     };
@@ -1918,9 +1852,7 @@ async fn read_notification(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/notifications").await;
+    let (guard, chrome) = opened(&app, &headers, "/notifications").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -1947,11 +1879,9 @@ async fn archive_month(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = archive_address(year, month, number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let session = session_of(&headers);
     match app
         .archive_month(year, month, number, session.as_deref())
@@ -1989,11 +1919,9 @@ async fn tag(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = tag_address(&name, number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let session = session_of(&headers);
     let record = match app.api().tag(&name, session.as_deref()).await {
         Ok(record) => record,
@@ -2033,10 +1961,8 @@ async fn follow_tag(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = tag_address(&name, 1);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -2059,10 +1985,8 @@ async fn unfollow_tag(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = tag_address(&name, 1);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -2092,10 +2016,8 @@ async fn describe_tag(
     headers: HeaderMap,
     Form(form): Form<DescribeForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = tag_address(&name, 1);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -2128,10 +2050,8 @@ async fn profile(
     Path(username): Path<String>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = profile_address(&username);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(profile) = (match app.profile(&username).await {
         Ok(profile) => profile,
         Err(error) => {
@@ -2396,11 +2316,9 @@ async fn reports(
     Query(query): Query<PageQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
     let address = reports_address(number);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, html::REPORTS_ADDRESS);
     };
@@ -2443,9 +2361,7 @@ async fn close_a_report(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, html::REPORTS_ADDRESS).await;
+    let (guard, chrome) = opened(&app, &headers, html::REPORTS_ADDRESS).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -2463,9 +2379,7 @@ async fn close_a_report(
 }
 
 async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, html::ADMIN_ADDRESS).await;
+    let (guard, chrome) = opened(&app, &headers, html::ADMIN_ADDRESS).await;
     let Some(_) = session_of(&headers) else {
         return sign_in_first(&guard, html::ADMIN_ADDRESS);
     };
@@ -2654,16 +2568,8 @@ async fn admin_invitations(
     headers: HeaderMap,
 ) -> Response {
     let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let number = page_of(query.page.as_deref());
-    let chrome = chrome_of(
-        &guard,
-        &app,
-        &headers,
-        theme,
-        html::ADMIN_INVITATIONS_ADDRESS,
-    )
-    .await;
+    let chrome = chrome_of(&guard, &app, &headers, html::ADMIN_INVITATIONS_ADDRESS).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, html::ADMIN_INVITATIONS_ADDRESS);
     };
@@ -2712,9 +2618,7 @@ async fn issue_invitation(
 }
 
 async fn admin_blocks(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, html::ADMIN_BLOCKS_ADDRESS).await;
+    let (guard, chrome) = opened(&app, &headers, html::ADMIN_BLOCKS_ADDRESS).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, html::ADMIN_BLOCKS_ADDRESS);
     };
@@ -2837,9 +2741,7 @@ async fn report_a_remark(
 }
 
 async fn warnings(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, WARNINGS_ADDRESS).await;
+    let (guard, chrome) = opened(&app, &headers, WARNINGS_ADDRESS).await;
     let Some(session) = session_of(&headers) else {
         return sign_in_first(&guard, WARNINGS_ADDRESS);
     };
@@ -2876,9 +2778,7 @@ async fn acknowledge_warnings(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, WARNINGS_ADDRESS).await;
+    let (guard, chrome) = opened(&app, &headers, WARNINGS_ADDRESS).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -2921,10 +2821,8 @@ async fn change_bio(
     headers: HeaderMap,
     Form(form): Form<BioForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = profile_address(&username);
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -2974,9 +2872,7 @@ async fn change_bio(
 }
 
 async fn password_form(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/password").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/password").await;
     render(
         &guard,
         StatusCode::OK,
@@ -3000,9 +2896,7 @@ async fn change_password(
     headers: HeaderMap,
     Form(form): Form<PasswordForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/password").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/password").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3028,9 +2922,7 @@ async fn change_password(
 }
 
 async fn email_form(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/email").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/email").await;
     render(
         &guard,
         StatusCode::OK,
@@ -3053,9 +2945,7 @@ async fn request_email(
     headers: HeaderMap,
     Form(form): Form<EmailForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/email").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/email").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3087,9 +2977,7 @@ async fn confirm_email(
     headers: HeaderMap,
     Form(form): Form<CodeForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/email").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/email").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3108,9 +2996,7 @@ async fn confirm_email(
 }
 
 async fn deregister_form(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/deregister").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/deregister").await;
     render(
         &guard,
         StatusCode::OK,
@@ -3127,9 +3013,7 @@ async fn deregister(
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/settings/deregister").await;
+    let (guard, chrome) = opened(&app, &headers, "/settings/deregister").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3156,9 +3040,7 @@ pub struct TokenForm {
 }
 
 async fn forgot_form(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/forgot").await;
+    let (guard, chrome) = opened(&app, &headers, "/forgot").await;
     render(
         &guard,
         StatusCode::OK,
@@ -3175,9 +3057,7 @@ async fn request_reset(
     headers: HeaderMap,
     Form(form): Form<EmailForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/forgot").await;
+    let (guard, chrome) = opened(&app, &headers, "/forgot").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3200,11 +3080,9 @@ async fn reset_form(
     Query(query): Query<CodeQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let code = query.code.unwrap_or_default();
     let address = format!("/forgot/confirm?code={}", client::encode_path(&code));
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     render(
         &guard,
         StatusCode::OK,
@@ -3233,9 +3111,7 @@ async fn confirm_reset(
     headers: HeaderMap,
     Form(form): Form<NewPasswordForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/forgot/confirm").await;
+    let (guard, chrome) = opened(&app, &headers, "/forgot/confirm").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3262,10 +3138,8 @@ async fn activate_form(
     Query(query): Query<CodeQuery>,
     headers: HeaderMap,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let code = query.code.unwrap_or_default();
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/activate").await;
+    let (guard, chrome) = opened(&app, &headers, "/activate").await;
     render(
         &guard,
         StatusCode::OK,
@@ -3282,9 +3156,7 @@ async fn activate(
     headers: HeaderMap,
     Form(form): Form<CodeForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/activate").await;
+    let (guard, chrome) = opened(&app, &headers, "/activate").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3381,9 +3253,7 @@ fn not_yours(chrome: &Chrome) -> String {
 }
 
 async fn register_form(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/register").await;
+    let (guard, chrome) = opened(&app, &headers, "/register").await;
     render(
         &guard,
         StatusCode::OK,
@@ -3405,9 +3275,7 @@ async fn register(
     headers: HeaderMap,
     Form(form): Form<RegisterForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/register").await;
+    let (guard, chrome) = opened(&app, &headers, "/register").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3439,10 +3307,8 @@ async fn sign_in_form(
     headers: HeaderMap,
     Query(query): Query<ReturnQuery>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = return_to(query.return_to.as_deref());
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     render(
         &guard,
         StatusCode::OK,
@@ -3468,10 +3334,8 @@ async fn sign_in(
     headers: HeaderMap,
     Form(form): Form<SignInForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
     let address = return_to(form.return_to.as_deref());
-    let chrome = chrome_of(&guard, &app, &headers, theme, &address).await;
+    let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3499,9 +3363,7 @@ async fn sign_out(
     headers: HeaderMap,
     Form(form): Form<SignOutForm>,
 ) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/").await;
+    let (guard, chrome) = opened(&app, &headers, "/").await;
     if !guard.allows(form.token.as_deref()) {
         return render(&guard, StatusCode::FORBIDDEN, expired(&chrome));
     }
@@ -3544,7 +3406,17 @@ fn unavailable(chrome: &Chrome, error: &client::ClientError) -> String {
     html::message(chrome, "The board is not answering", &error.to_string())
 }
 
-async fn chrome_of(
+async fn opened(app: &App, headers: &HeaderMap, return_to: &str) -> (Guard, Chrome) {
+    let guard = Guard::new(headers);
+    let chrome = chrome_of(&guard, app, headers, return_to).await;
+    (guard, chrome)
+}
+
+async fn chrome_of(guard: &Guard, app: &App, headers: &HeaderMap, return_to: &str) -> Chrome {
+    dressed(guard, app, headers, theme_of(headers, app), return_to).await
+}
+
+async fn dressed(
     guard: &Guard,
     app: &App,
     headers: &HeaderMap,
@@ -3645,7 +3517,7 @@ async fn set_theme(
     Form(form): Form<ThemeForm>,
 ) -> Response {
     let guard = Guard::new(&headers);
-    let chrome = chrome_of(&guard, &app, &headers, app.default_theme(), "/")
+    let chrome = dressed(&guard, &app, &headers, app.default_theme(), "/")
         .await
         .return_to(&return_to(form.return_to.as_deref()));
     if !guard.allows(form.token.as_deref()) {
@@ -3678,9 +3550,7 @@ async fn set_theme(
 }
 
 async fn not_found(State(app): State<App>, headers: HeaderMap) -> Response {
-    let guard = Guard::new(&headers);
-    let theme = theme_of(&headers, &app);
-    let chrome = chrome_of(&guard, &app, &headers, theme, "/").await;
+    let (guard, chrome) = opened(&app, &headers, "/").await;
     render(
         &guard,
         StatusCode::NOT_FOUND,
