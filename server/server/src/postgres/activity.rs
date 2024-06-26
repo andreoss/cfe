@@ -1,4 +1,4 @@
-use crate::topic_repository::{SELECT_COLUMNS, TopicRow, to_topic};
+use crate::postgres::topic::{SELECT_COLUMNS, TopicRow, to_topic};
 use app::ActivityRepository;
 use domain::{Body, Comment, CommentId, ContentItem, Revision, TopicId, UserId};
 use sqlx::{FromRow, PgPool};

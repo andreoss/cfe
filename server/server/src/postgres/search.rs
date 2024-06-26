@@ -1,5 +1,5 @@
+use crate::postgres::topic::{SELECT_COLUMNS, TopicRow, to_topic};
 use crate::ranking::{SEARCH_LIMIT, arrange};
-use crate::topic_repository::{SELECT_COLUMNS, TopicRow, to_topic};
 use app::SearchRepository;
 use domain::{Body, Comment, CommentId, ContentItem, Criteria, Order, Revision, TopicId, UserId};
 use sqlx::{FromRow, PgPool};

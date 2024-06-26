@@ -1,4 +1,4 @@
-use crate::topic_repository::{TopicRow, aliased_columns, to_topic};
+use crate::postgres::topic::{TopicRow, aliased_columns, to_topic};
 use app::WatchRepository;
 use domain::{Page, Topic, TopicId, UserId, Watch};
 use sqlx::{FromRow, PgPool};

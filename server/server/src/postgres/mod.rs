@@ -1,23 +1,47 @@
-use crate::abuse_repository::PgAbuseRepository;
-use crate::activity_repository::PgActivityRepository;
-use crate::avatar_repository::PgAvatarRepository;
+mod abuse;
+mod activity;
+mod attachment;
+mod avatar;
+mod bookmark;
+mod comment;
+mod enforcement;
+mod group;
+mod invitation;
+mod mail_token;
+mod notification;
+mod poll;
+mod reaction;
+mod remark;
+mod report;
+mod search;
+mod section;
+mod session;
+mod tag;
+mod topic;
+mod user;
+mod version;
+mod watch;
+
 use crate::backend::Backend;
-use crate::bookmark_repository::PgBookmarkRepository;
-use crate::comment_repository::PgCommentRepository;
-use crate::enforcement_repository::PgEnforcementRepository;
-use crate::group_repository::PgGroupRepository;
-use crate::mail_token_repository::PgMailTokenRepository;
-use crate::notification_repository::PgNotificationRepository;
-use crate::poll_repository::PgPollRepository;
-use crate::reaction_repository::PgReactionRepository;
-use crate::remark_repository::PgRemarkRepository;
-use crate::report_repository::PgReportRepository;
-use crate::repository::PgUserRepository;
-use crate::search_repository::PgSearchRepository;
-use crate::section_repository::PgSectionRepository;
-use crate::session_repository::PgSessionRepository;
-use crate::topic_repository::PgTopicRepository;
-use crate::watch_repository::PgWatchRepository;
+use crate::postgres::abuse::PgAbuseRepository;
+use crate::postgres::activity::PgActivityRepository;
+use crate::postgres::avatar::PgAvatarRepository;
+use crate::postgres::bookmark::PgBookmarkRepository;
+use crate::postgres::comment::PgCommentRepository;
+use crate::postgres::enforcement::PgEnforcementRepository;
+use crate::postgres::group::PgGroupRepository;
+use crate::postgres::mail_token::PgMailTokenRepository;
+use crate::postgres::notification::PgNotificationRepository;
+use crate::postgres::poll::PgPollRepository;
+use crate::postgres::reaction::PgReactionRepository;
+use crate::postgres::remark::PgRemarkRepository;
+use crate::postgres::report::PgReportRepository;
+use crate::postgres::search::PgSearchRepository;
+use crate::postgres::section::PgSectionRepository;
+use crate::postgres::session::PgSessionRepository;
+use crate::postgres::topic::PgTopicRepository;
+use crate::postgres::user::PgUserRepository;
+use crate::postgres::watch::PgWatchRepository;
 use app::{
     AbuseRepository, ActivityRepository, AttachmentRepository, AvatarRepository,
     BookmarkRepository, CommentRepository, EnforcementRepository, GroupRepository,
@@ -115,25 +139,25 @@ impl Backend for PostgresBackend {
     }
 
     fn invitations(&self) -> Arc<dyn InvitationRepository + Send + Sync> {
-        Arc::new(crate::invitation_repository::PgInvitationRepository::new(
+        Arc::new(crate::postgres::invitation::PgInvitationRepository::new(
             self.pool.clone(),
         ))
     }
 
     fn versions(&self) -> Arc<dyn VersionRepository + Send + Sync> {
-        Arc::new(crate::version_repository::PgVersionRepository::new(
+        Arc::new(crate::postgres::version::PgVersionRepository::new(
             self.pool.clone(),
         ))
     }
 
     fn tags(&self) -> Arc<dyn TagRepository + Send + Sync> {
-        Arc::new(crate::tag_repository::PgTagRepository::new(
+        Arc::new(crate::postgres::tag::PgTagRepository::new(
             self.pool.clone(),
         ))
     }
 
     fn attachments(&self) -> Arc<dyn AttachmentRepository + Send + Sync> {
-        Arc::new(crate::attachment_repository::PgAttachmentRepository::new(
+        Arc::new(crate::postgres::attachment::PgAttachmentRepository::new(
             self.pool.clone(),
         ))
     }
