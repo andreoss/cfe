@@ -209,7 +209,7 @@ fn wayfinding(chrome: &Chrome) -> String {
     out
 }
 
-pub fn account_box(chrome: &Chrome) -> String {
+fn account_box(chrome: &Chrome) -> String {
     match chrome.account.as_deref() {
         Some(name) => format!(
             concat!(
@@ -276,15 +276,15 @@ pub fn topic_list(section: &Section, topics: &Paged<Topic>) -> String {
     out
 }
 
-pub fn section_feed_address(slug: &str) -> String {
+fn section_feed_address(slug: &str) -> String {
     format!("/sections/{}/feed", client::encode_path(slug))
 }
 
-pub fn tag_feed_address(name: &str) -> String {
+fn tag_feed_address(name: &str) -> String {
     format!("/tags/{}/feed", client::encode_path(name))
 }
 
-pub fn feed_link(address: &str, words: &str) -> String {
+fn feed_link(address: &str, words: &str) -> String {
     format!(
         "<p class=\"feed\"><a href=\"{address}\" type=\"application/atom+xml\">{words}</a></p>\n",
         address = escape(address),
@@ -1032,7 +1032,7 @@ fn vote_count(total: u64) -> String {
     }
 }
 
-pub struct ReactionView<'a> {
+struct ReactionView<'a> {
     pub action: String,
     pub clear: String,
     pub counts: Option<&'a Reactions>,
@@ -1040,7 +1040,7 @@ pub struct ReactionView<'a> {
     pub holding: bool,
 }
 
-pub fn reaction_bar(view: &ReactionView<'_>) -> String {
+fn reaction_bar(view: &ReactionView<'_>) -> String {
     let mine = view
         .counts
         .and_then(|reactions| reactions.mine.as_deref())
@@ -1092,23 +1092,23 @@ pub fn poll_form_address(id: &str) -> String {
     under(id, "/poll/new")
 }
 
-pub fn vote_address(id: &str) -> String {
+fn vote_address(id: &str) -> String {
     under(id, "/poll/vote")
 }
 
-pub fn react_address(id: &str) -> String {
+fn react_address(id: &str) -> String {
     under(id, "/react")
 }
 
-pub fn clear_reaction_address(id: &str) -> String {
+fn clear_reaction_address(id: &str) -> String {
     under(id, "/reactions/clear")
 }
 
-pub fn remark_react_address(topic_id: &str, remark_id: &str) -> String {
+fn remark_react_address(topic_id: &str, remark_id: &str) -> String {
     under_remark(topic_id, remark_id, "/react")
 }
 
-pub fn remark_clear_address(topic_id: &str, remark_id: &str) -> String {
+fn remark_clear_address(topic_id: &str, remark_id: &str) -> String {
     under_remark(topic_id, remark_id, "/reactions/clear")
 }
 
@@ -1135,7 +1135,7 @@ pub fn poll_form_page(subject: &Subject, chrome: &Chrome, problem: Option<&str>)
     )
 }
 
-pub fn poll_create_address(id: &str) -> String {
+fn poll_create_address(id: &str) -> String {
     under(id, "/poll")
 }
 
@@ -1272,39 +1272,39 @@ fn group_options(groups: &[Group], chosen: Option<&str>) -> String {
     out
 }
 
-pub fn publish_address(id: &str) -> String {
+fn publish_address(id: &str) -> String {
     under(id, "/publish")
 }
 
-pub fn sticky_address(id: &str) -> String {
+fn sticky_address(id: &str) -> String {
     under(id, "/sticky")
 }
 
-pub fn front_address(id: &str) -> String {
+fn front_address(id: &str) -> String {
     under(id, "/front")
 }
 
-pub fn commit_address(id: &str) -> String {
+fn commit_address(id: &str) -> String {
     under(id, "/commit")
 }
 
-pub fn postscore_address(id: &str) -> String {
+fn postscore_address(id: &str) -> String {
     under(id, "/score")
 }
 
-pub fn move_address(id: &str) -> String {
+fn move_address(id: &str) -> String {
     under(id, "/group")
 }
 
-pub fn resolved_address(id: &str) -> String {
+fn resolved_address(id: &str) -> String {
     under(id, "/resolved")
 }
 
-pub fn picture_address(topic_id: &str, image_id: &str) -> String {
+fn picture_address(topic_id: &str, image_id: &str) -> String {
     under_picture(topic_id, image_id, "")
 }
 
-pub fn picture_removal_address(topic_id: &str, image_id: &str) -> String {
+fn picture_removal_address(topic_id: &str, image_id: &str) -> String {
     under_picture(topic_id, image_id, "/remove")
 }
 
@@ -1363,7 +1363,7 @@ pub fn subject_form_address(slug: &str) -> String {
     format!("/sections/{}/post", client::encode_path(slug))
 }
 
-pub fn remark_form_address(id: &str) -> String {
+fn remark_form_address(id: &str) -> String {
     under(id, "/comments")
 }
 
@@ -1541,7 +1541,7 @@ fn removal_form(
     )
 }
 
-pub fn removal_address(id: &str) -> String {
+fn removal_address(id: &str) -> String {
     under(id, "/delete")
 }
 
@@ -1549,7 +1549,7 @@ pub fn removal_form_address(id: &str) -> String {
     under(id, "/remove")
 }
 
-pub fn remark_removal_address(topic: &str, remark: &str) -> String {
+fn remark_removal_address(topic: &str, remark: &str) -> String {
     under_remark(topic, remark, "/delete")
 }
 
@@ -1743,7 +1743,7 @@ fn subject_marks(subject: &Subject) -> String {
     )
 }
 
-pub fn comment_list(comments: &[Comment], view: &SubjectView) -> String {
+fn comment_list(comments: &[Comment], view: &SubjectView) -> String {
     let branches = client::thread(comments);
     if branches.is_empty() {
         return "<p>No remarks here yet.</p>\n".to_owned();
@@ -1908,7 +1908,7 @@ fn comment_marks(comment: &Comment) -> String {
     " <span class=\"marks\">(edited)</span>".to_owned()
 }
 
-pub fn shown_date(raw: &str) -> String {
+fn shown_date(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let shape = bytes.len() >= 16
         && bytes[4] == b'-'
@@ -1921,7 +1921,7 @@ pub fn shown_date(raw: &str) -> String {
     }
 }
 
-pub fn theme_picker(current: Theme, return_to: &str, token: &str) -> String {
+fn theme_picker(current: Theme, return_to: &str, token: &str) -> String {
     let mut options = String::new();
     for theme in Theme::ALL {
         options.push_str(&format!(
@@ -2152,39 +2152,39 @@ fn remark_form(chrome: &Chrome, name: &str, remark: Option<&str>) -> String {
     out
 }
 
-pub fn ban_address(name: &str) -> String {
+fn ban_address(name: &str) -> String {
     format!("/u/{name}/ban")
 }
 
-pub fn lift_ban_address(name: &str) -> String {
+fn lift_ban_address(name: &str) -> String {
     format!("/u/{name}/ban/lift")
 }
 
-pub fn warn_address(name: &str) -> String {
+fn warn_address(name: &str) -> String {
     format!("/u/{name}/warn")
 }
 
-pub fn promote_address(name: &str) -> String {
+fn promote_address(name: &str) -> String {
     format!("/u/{name}/promote")
 }
 
-pub fn role_address(name: &str) -> String {
+fn role_address(name: &str) -> String {
     format!("/u/{name}/role")
 }
 
-pub fn ignore_address(name: &str) -> String {
+fn ignore_address(name: &str) -> String {
     format!("/u/{name}/ignore")
 }
 
-pub fn stop_ignoring_address(name: &str) -> String {
+fn stop_ignoring_address(name: &str) -> String {
     format!("/u/{name}/ignore/stop")
 }
 
-pub fn remark_address(name: &str) -> String {
+fn remark_address(name: &str) -> String {
     format!("/u/{name}/remark")
 }
 
-pub fn account_remark_removal_address(name: &str) -> String {
+fn account_remark_removal_address(name: &str) -> String {
     format!("/u/{name}/remark/remove")
 }
 
@@ -2295,31 +2295,31 @@ fn report_form(id: &str, token: &str, action: &str, legend: &str) -> String {
     )
 }
 
-pub fn report_address(topic: &str) -> String {
+fn report_address(topic: &str) -> String {
     under(topic, "/report")
 }
 
-pub fn remark_report_address(topic: &str, remark: &str) -> String {
+fn remark_report_address(topic: &str, remark: &str) -> String {
     under_remark(topic, remark, "/report")
 }
 
-pub fn report_close_address(id: &str) -> String {
+fn report_close_address(id: &str) -> String {
     format!("/reports/{}/close", client::encode_path(id))
 }
 
-pub fn section_rename_address(slug: &str) -> String {
+fn section_rename_address(slug: &str) -> String {
     format!("/admin/sections/{}/rename", client::encode_path(slug))
 }
 
-pub fn section_score_address(slug: &str) -> String {
+fn section_score_address(slug: &str) -> String {
     format!("/admin/sections/{}/score", client::encode_path(slug))
 }
 
-pub fn section_make_group_address(slug: &str) -> String {
+fn section_make_group_address(slug: &str) -> String {
     format!("/admin/sections/{}/groups", client::encode_path(slug))
 }
 
-pub fn group_rename_address(section: &str, group: &str) -> String {
+fn group_rename_address(section: &str, group: &str) -> String {
     format!(
         "/admin/sections/{}/groups/{}/rename",
         client::encode_path(section),
@@ -2488,7 +2488,7 @@ pub fn invitation_page(chrome: &Chrome, required: bool, invitations: &Paged<Invi
     out
 }
 
-pub fn block_lift_address(addr: &str) -> String {
+fn block_lift_address(addr: &str) -> String {
     format!("/admin/blocks/{}/lift", client::encode_path(addr))
 }
 

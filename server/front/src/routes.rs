@@ -198,7 +198,7 @@ async fn index(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct PageQuery {
+struct PageQuery {
     page: Option<String>,
 }
 
@@ -316,19 +316,19 @@ async fn topic(
 }
 
 #[derive(Deserialize)]
-pub struct FlagForm {
+struct FlagForm {
     token: Option<String>,
     on: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct ScoreForm {
+struct ScoreForm {
     token: Option<String>,
     score: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct MoveForm {
+struct MoveForm {
     token: Option<String>,
     group: Option<String>,
 }
@@ -596,20 +596,20 @@ async fn remove_picture(
 }
 
 #[derive(Deserialize)]
-pub struct PollForm {
+struct PollForm {
     token: Option<String>,
     question: Option<String>,
     options: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct VoteForm {
+struct VoteForm {
     token: Option<String>,
     option: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct ReactForm {
+struct ReactForm {
     token: Option<String>,
     kind: Option<String>,
 }
@@ -804,7 +804,7 @@ async fn subject_form(
 }
 
 #[derive(Deserialize)]
-pub struct SubjectForm {
+struct SubjectForm {
     token: Option<String>,
     title: String,
     body: String,
@@ -895,12 +895,12 @@ async fn reply_form(
 }
 
 #[derive(Deserialize)]
-pub struct ReplyQuery {
+struct ReplyQuery {
     parent: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct RemarkForm {
+struct RemarkForm {
     token: Option<String>,
     body: String,
     parent_id: Option<String>,
@@ -966,7 +966,7 @@ async fn add_comment(
 }
 
 #[derive(Deserialize)]
-pub struct SubjectEditForm {
+struct SubjectEditForm {
     token: Option<String>,
     title: String,
     body: String,
@@ -1029,7 +1029,7 @@ async fn edit_subject(
 }
 
 #[derive(Deserialize)]
-pub struct RemarkEditForm {
+struct RemarkEditForm {
     token: Option<String>,
     body: String,
 }
@@ -1091,7 +1091,7 @@ async fn edit_remark(
 }
 
 #[derive(Deserialize)]
-pub struct RemovalForm {
+struct RemovalForm {
     token: Option<String>,
     reason: String,
 }
@@ -1146,7 +1146,7 @@ async fn remove_subject(
 }
 
 #[derive(Deserialize)]
-pub struct RestoreForm {
+struct RestoreForm {
     token: Option<String>,
 }
 
@@ -1542,7 +1542,7 @@ fn xml_unavailable(error: &client::ClientError) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct SearchQuery {
+struct SearchQuery {
     q: Option<String>,
     scope: Option<String>,
     order: Option<String>,
@@ -1763,7 +1763,7 @@ async fn unfollow_tag(
 }
 
 #[derive(Deserialize)]
-pub struct DescribeForm {
+struct DescribeForm {
     token: Option<String>,
     description: Option<String>,
     means: Option<String>,
@@ -1844,32 +1844,32 @@ async fn ignored_of(app: &App, headers: &HeaderMap, own: bool, username: &str) -
 }
 
 #[derive(Deserialize)]
-pub struct BanForm {
+struct BanForm {
     token: Option<String>,
     reason: Option<String>,
     days: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct ReasonForm {
+struct ReasonForm {
     token: Option<String>,
     reason: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct StandingForm {
+struct StandingForm {
     token: Option<String>,
     role: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct RemarkAboutForm {
+struct RemarkAboutForm {
     token: Option<String>,
     text: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct ReportForm {
+struct ReportForm {
     token: Option<String>,
     kind: Option<String>,
     reason: Option<String>,
@@ -2146,27 +2146,27 @@ async fn admin(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct SectionForm {
+struct SectionForm {
     token: Option<String>,
     slug: Option<String>,
     title: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct TitleForm {
+struct TitleForm {
     token: Option<String>,
     title: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct GroupForm {
+struct GroupForm {
     token: Option<String>,
     name: Option<String>,
     slug: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct NameForm {
+struct NameForm {
     token: Option<String>,
     name: Option<String>,
 }
@@ -2342,7 +2342,7 @@ async fn admin_blocks(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct BlockForm {
+struct BlockForm {
     token: Option<String>,
     addr: Option<String>,
     reason: Option<String>,
@@ -2483,7 +2483,7 @@ async fn avatar(State(app): State<App>, Path(username): Path<String>) -> Respons
 }
 
 #[derive(Deserialize)]
-pub struct BioForm {
+struct BioForm {
     token: Option<String>,
     bio: Option<String>,
 }
@@ -2557,7 +2557,7 @@ async fn password_form(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct PasswordForm {
+struct PasswordForm {
     token: Option<String>,
     current_password: String,
     new_password: String,
@@ -2604,7 +2604,7 @@ async fn email_form(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct EmailForm {
+struct EmailForm {
     token: Option<String>,
     email: String,
 }
@@ -2636,7 +2636,7 @@ async fn request_email(
 }
 
 #[derive(Deserialize)]
-pub struct CodeForm {
+struct CodeForm {
     token: Option<String>,
     code: String,
 }
@@ -2701,7 +2701,7 @@ async fn deregister(
 }
 
 #[derive(Deserialize)]
-pub struct TokenForm {
+struct TokenForm {
     token: Option<String>,
 }
 
@@ -2755,12 +2755,12 @@ async fn reset_form(
 }
 
 #[derive(Deserialize)]
-pub struct CodeQuery {
+struct CodeQuery {
     code: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct NewPasswordForm {
+struct NewPasswordForm {
     token: Option<String>,
     code: String,
     new_password: String,
@@ -2881,7 +2881,7 @@ async fn register_form(State(app): State<App>, headers: HeaderMap) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct RegisterForm {
+struct RegisterForm {
     token: Option<String>,
     username: String,
     email: String,
@@ -2937,12 +2937,12 @@ async fn sign_in_form(
 }
 
 #[derive(Deserialize)]
-pub struct ReturnQuery {
+struct ReturnQuery {
     return_to: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub struct SignInForm {
+struct SignInForm {
     token: Option<String>,
     username: String,
     password: String,
@@ -2974,7 +2974,7 @@ async fn sign_in(
 }
 
 #[derive(Deserialize)]
-pub struct SignOutForm {
+struct SignOutForm {
     token: Option<String>,
 }
 
@@ -3146,7 +3146,7 @@ fn render(guard: &Guard, status: StatusCode, body: String) -> Response {
 }
 
 #[derive(Deserialize)]
-pub struct ThemeForm {
+struct ThemeForm {
     theme: String,
     return_to: Option<String>,
     token: Option<String>,
