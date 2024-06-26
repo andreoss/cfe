@@ -213,7 +213,9 @@ fn inline_in(raw: &str, mentions: bool) -> String {
             && let Some((name, end)) = named(&chars, index)
         {
             out.push_str(&format!(
-                "<a class=\"mention\" href=\"/u/{name}\">@{name}</a>"
+                "<a class=\"mention\" href=\"{href}\">@{shown}</a>",
+                href = escape(&crate::html::about_name(&name)),
+                shown = escape(&name)
             ));
             index = end;
             continue;

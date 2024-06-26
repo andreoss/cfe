@@ -13,6 +13,14 @@ pub const ADMIN_ADDRESS: &str = "/admin";
 pub const ADMIN_INVITATIONS_ADDRESS: &str = "/admin/invitations";
 pub const ADMIN_BLOCKS_ADDRESS: &str = "/admin/blocks";
 
+pub fn about_name(name: &str) -> String {
+    about(name, "")
+}
+
+fn about(name: &str, tail: &str) -> String {
+    format!("/u/{}{tail}", client::encode_path(name))
+}
+
 fn under(id: &str, tail: &str) -> String {
     format!("/topics/{}{tail}", client::encode_path(id))
 }
@@ -214,14 +222,14 @@ fn account_box(chrome: &Chrome) -> String {
         Some(name) => format!(
             concat!(
                 "<div class=\"account\">\n",
-                "<p class=\"who\">Signed in as <a href=\"/u/{name}\">{shown}</a></p>\n",
+                "<p class=\"who\">Signed in as <a href=\"{name}\">{shown}</a></p>\n",
                 "<form method=\"post\" action=\"/sign-out\">\n",
                 "<input type=\"hidden\" name=\"token\" value=\"{token}\">\n",
                 "<button type=\"submit\">Sign out</button>\n",
                 "</form>\n",
                 "</div>\n"
             ),
-            name = escape(name),
+            name = escape(&about(name, "")),
             shown = escape(name),
             token = escape(&chrome.token),
         ),
@@ -2153,39 +2161,39 @@ fn remark_form(chrome: &Chrome, name: &str, remark: Option<&str>) -> String {
 }
 
 fn ban_address(name: &str) -> String {
-    format!("/u/{name}/ban")
+    about(name, "/ban")
 }
 
 fn lift_ban_address(name: &str) -> String {
-    format!("/u/{name}/ban/lift")
+    about(name, "/ban/lift")
 }
 
 fn warn_address(name: &str) -> String {
-    format!("/u/{name}/warn")
+    about(name, "/warn")
 }
 
 fn promote_address(name: &str) -> String {
-    format!("/u/{name}/promote")
+    about(name, "/promote")
 }
 
 fn role_address(name: &str) -> String {
-    format!("/u/{name}/role")
+    about(name, "/role")
 }
 
 fn ignore_address(name: &str) -> String {
-    format!("/u/{name}/ignore")
+    about(name, "/ignore")
 }
 
 fn stop_ignoring_address(name: &str) -> String {
-    format!("/u/{name}/ignore/stop")
+    about(name, "/ignore/stop")
 }
 
 fn remark_address(name: &str) -> String {
-    format!("/u/{name}/remark")
+    about(name, "/remark")
 }
 
 fn account_remark_removal_address(name: &str) -> String {
-    format!("/u/{name}/remark/remove")
+    about(name, "/remark/remove")
 }
 
 fn ignore_note(ignored: Option<bool>) -> String {
@@ -2597,10 +2605,10 @@ fn profile_picture(profile: &Profile, has_avatar: bool) -> String {
     format!(
         concat!(
             "<p class=\"picture\">\n",
-            "<img class=\"avatar\" src=\"/u/{name}/avatar\" alt=\"The picture of {shown}\">\n",
+            "<img class=\"avatar\" src=\"{name}\" alt=\"The picture of {shown}\">\n",
             "</p>\n"
         ),
-        name = escape(&profile.username),
+        name = escape(&about(&profile.username, "/avatar")),
         shown = escape(&profile.username),
     )
 }
@@ -2624,7 +2632,7 @@ fn bio_form(chrome: &Chrome, profile: &Profile, own: bool, problem: Option<&str>
         concat!(
             "<h3>About you</h3>\n",
             "{problem}",
-            "<form class=\"bio-form\" method=\"post\" action=\"/u/{name}/bio\">\n",
+            "<form class=\"bio-form\" method=\"post\" action=\"{name}\">\n",
             "<input type=\"hidden\" name=\"token\" value=\"{token}\">\n",
             "<p><label for=\"bio\">About you</label>\n",
             "<textarea id=\"bio\" name=\"bio\" rows=\"5\" cols=\"60\" maxlength=\"500\">{current}</textarea></p>\n",
@@ -2632,7 +2640,7 @@ fn bio_form(chrome: &Chrome, profile: &Profile, own: bool, problem: Option<&str>
             "</form>\n"
         ),
         problem = problem_paragraph(problem),
-        name = escape(&profile.username),
+        name = escape(&about(&profile.username, "/bio")),
         token = escape(&chrome.token),
         current = escape(current),
     )
