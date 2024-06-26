@@ -1,0 +1,561 @@
+use crate::auth::{ClientAgent, ClientIp, CurrentUser, OptionalUser, SESSION_COOKIE};
+use crate::backend::Backend;
+use crate::hasher::Argon2Hasher;
+use app::{
+    AbuseError, AdmissionError, AvatarLookupError, BookmarkError, ChangeEmailError,
+    ChangePasswordError, CommitTopicError, CreateGroupError, CreatePollError, CreateTopicError,
+    DeleteError, EditError, EnforcementError, GroupEditError, IssueError, ListTopicsError,
+    MarkReadError, MoveTopicError, PollResults, PostCommentError, ReactionSummary, RegisterError,
+    RemarkError, ReportError, RestoreError, SectionError, SetPostscoreError, SignInError,
+    SpendError, UpdateBioError, VoteError, WatchError, acknowledge_warnings, active_ban,
+    add_bookmark, admit, attach_image, ban_user, block_address, cast_vote, change_password,
+    clear_avatar, clear_reaction, clear_remark, clear_sign_in_failures, close_report,
+    comment_history, commit_topic, confirm_activation, confirm_email_change, count_open_for_topic,
+    count_unread, create_group, create_poll, create_section, create_session, create_topic,
+    delete_comment, delete_topic, deregister, describe_tag, edit_comment, edit_topic,
+    end_every_session, enforce_posting, enforce_registration_challenge, enforce_sign_in_attempts,
+    follow_tag, followed_tags, get_avatar, get_topic, ignore_user, ignored_by, image, images_on,
+    is_bookmarked, is_following, is_watching, issue_invitation, lift_address_block, lift_ban,
+    list_address_blocks, list_bookmarked_topics, list_comments, list_groups, list_invitations,
+    list_notifications, list_open_reports, list_remarks, list_sections, list_topics,
+    list_topics_by_tag, list_warnings, list_watched, make_synonym, mark_read, may_start_topic,
+    months_with_topics, move_topic, notice_of_new_network, notify_mentioned, notify_watchers,
+    poll_results, post_comment, promote_to_moderator, publish_draft, react, recent_activity,
+    record_post, record_sign_in_failure, register, remark_about, remove_bookmark, remove_image,
+    remove_posts_from_address, rename_group, rename_section, report_content, reporter_of,
+    request_activation, request_email_change, request_password_reset, reset_password,
+    restore_comment, restore_topic, search, set_avatar, set_off_front, set_postscore, set_remark,
+    set_resolved, set_section_score, set_sticky, sign_in, sign_out as end_session, stop_following,
+    stop_ignoring, stop_watching, summarize_reactions, topic_history, topics_for_tag,
+    topics_in_month, uncommit_topic, update_bio, warn_user, watch_topic, what_changed,
+};
+use axum::Json;
+use axum::extract::{Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use domain::{
+    Address, Avatar, AvatarError, Bio, BlockMode, Body, CommentId, ContentItem, Email, GroupId,
+    InvitationCode, Page, Password, PollId, PollOption, PollOptionId, Question, ReactionTarget,
+    Reason, RemarkText, ReportId, ReportKind, Revision, Session, SessionId, SessionToken, Slug,
+    TagSet, Title, TopicId, UserId, Username,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime};
+
+#[derive(Clone)]
+pub struct AppState {
+    pub backend: Arc<dyn Backend>,
+    pub mailer: Arc<dyn app::Mailer + Send + Sync>,
+    pub challenge: Arc<dyn app::Challenge + Send + Sync>,
+    pub challenge_rules: app::ChallengeRules,
+    pub invitation_settings: app::InvitationSettings,
+    pub limits: app::Limits,
+    pub maintenance: app::MaintenanceSettings,
+    pub sign_in_limits: app::SignInLimits,
+}
+
+#[derive(Deserialize)]
+pub struct RegisterRequest {
+    pub username: String,
+    pub email: String,
+    pub password: String,
+    #[serde(default)]
+    pub challenge: Option<String>,
+    #[serde(default)]
+    pub invitation: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct SignInRequest {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Serialize)]
+pub struct UserResponse {
+    pub id: String,
+    pub username: String,
+    pub role: String,
+}
+
+#[derive(Serialize)]
+pub struct ErrorResponse {
+    pub error: String,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateBioRequest {
+    pub bio: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct ProfileResponse {
+    pub id: String,
+    pub username: String,
+    pub bio: Option<String>,
+    pub score: i32,
+    pub role: String,
+}
+
+#[derive(Serialize)]
+pub struct SectionResponse {
+    pub slug: String,
+    pub title: String,
+    pub topics_score: String,
+    pub may_post: bool,
+}
+
+#[derive(Serialize)]
+pub struct GroupResponse {
+    pub id: String,
+    pub section_slug: String,
+    pub name: String,
+    pub slug: String,
+}
+
+#[derive(Deserialize)]
+pub struct CreateTopicRequest {
+    pub title: String,
+    pub body: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub challenge: Option<String>,
+    #[serde(default)]
+    pub draft: bool,
+}
+
+#[derive(Serialize)]
+pub struct TopicResponse {
+    pub id: String,
+    pub section_slug: String,
+    pub group_slug: Option<String>,
+    pub title: String,
+    pub body: String,
+    pub tags: Vec<String>,
+    pub author_username: String,
+    pub created_at: String,
+    pub deleted: bool,
+    pub deleted_reason: Option<String>,
+    pub edited: bool,
+    pub postscore: i32,
+    pub pending: bool,
+    pub draft: bool,
+    pub sticky: bool,
+    pub off_front: bool,
+    pub resolved: bool,
+    pub minor: bool,
+    pub open_reports: u64,
+}
+
+#[derive(Deserialize)]
+pub struct CreateCommentRequest {
+    pub body: String,
+    pub parent_id: Option<String>,
+    #[serde(default)]
+    pub challenge: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct CommentResponse {
+    pub id: String,
+    pub topic_id: String,
+    pub parent_id: Option<String>,
+    pub body: String,
+    pub author_username: String,
+    pub created_at: String,
+    pub deleted: bool,
+    pub deleted_reason: Option<String>,
+    pub edited: bool,
+    pub ignored: bool,
+}
+
+fn chosen_penalty(
+    value: Option<i32>,
+) -> Result<domain::Penalty, (StatusCode, Json<ErrorResponse>)> {
+    match value {
+        None => Ok(domain::Penalty::default()),
+        Some(raw) => domain::Penalty::parse(raw)
+            .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "penalty out of range")),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DeleteRequest {
+    pub reason: String,
+    #[serde(default)]
+    pub penalty: Option<i32>,
+}
+
+#[derive(Deserialize)]
+pub struct SetPostscoreRequest {
+    pub postscore: i32,
+}
+
+#[derive(Deserialize)]
+pub struct EditTopicRequest {
+    pub title: String,
+    pub body: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub minor: bool,
+}
+
+#[derive(Deserialize)]
+pub struct SetStickyRequest {
+    pub sticky: bool,
+}
+
+#[derive(Deserialize)]
+pub struct SetOffFrontRequest {
+    pub off_front: bool,
+}
+
+#[derive(Deserialize)]
+pub struct SetResolvedRequest {
+    pub resolved: bool,
+}
+
+#[derive(Deserialize)]
+pub struct EditCommentRequest {
+    pub body: String,
+}
+
+#[derive(Deserialize)]
+pub struct SearchParams {
+    pub q: String,
+    pub scope: Option<String>,
+    pub order: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PageParams {
+    pub page: Option<u32>,
+    pub size: Option<u32>,
+}
+
+#[derive(Serialize)]
+pub struct PageInfo {
+    pub number: u32,
+    pub size: u32,
+    pub total: u64,
+    pub total_pages: u64,
+    pub has_next: bool,
+    pub has_previous: bool,
+}
+
+#[derive(Serialize)]
+pub struct PagedResponse<T> {
+    pub items: Vec<T>,
+    pub page: PageInfo,
+}
+
+fn to_page(params: &PageParams) -> Result<Page, (StatusCode, Json<ErrorResponse>)> {
+    Page::parse(
+        params.page.unwrap_or(1),
+        params.size.unwrap_or(domain::PAGE_DEFAULT_SIZE),
+    )
+    .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid page"))
+}
+
+fn feed_page() -> Page {
+    Page::parse(1, domain::PAGE_MAX_SIZE).expect("feed page is valid")
+}
+
+fn paged<T, U>(source: &app::Paged<U>, items: Vec<T>) -> PagedResponse<T> {
+    PagedResponse {
+        items,
+        page: PageInfo {
+            number: source.page.number(),
+            size: source.page.size(),
+            total: source.total,
+            total_pages: source.total_pages(),
+            has_next: source.has_next(),
+            has_previous: source.has_previous(),
+        },
+    }
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ContentItemResponse {
+    Topic(TopicResponse),
+    Comment(CommentResponse),
+}
+
+fn error(status: StatusCode, message: &str) -> (StatusCode, Json<ErrorResponse>) {
+    (
+        status,
+        Json(ErrorResponse {
+            error: message.to_owned(),
+        }),
+    )
+}
+
+fn edit_error(e: EditError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        EditError::NotFound => error(StatusCode::NOT_FOUND, "not found"),
+        EditError::NotAuthorized => error(StatusCode::FORBIDDEN, "not the author"),
+        EditError::Deleted => error(StatusCode::CONFLICT, "removed content cannot be edited"),
+    }
+}
+
+fn role_str(role: domain::Role) -> &'static str {
+    role.as_str()
+}
+
+fn to_response(user: &domain::User) -> Json<UserResponse> {
+    Json(UserResponse {
+        id: user.id().as_uuid().to_string(),
+        username: user.username().as_str().to_owned(),
+        role: role_str(user.role()).to_owned(),
+    })
+}
+
+fn to_profile_response(user: &domain::User) -> Json<ProfileResponse> {
+    Json(ProfileResponse {
+        id: user.id().as_uuid().to_string(),
+        username: user.username().as_str().to_owned(),
+        bio: user.bio().map(|b| b.as_str().to_owned()),
+        score: user.score().value(),
+        role: role_str(user.role()).to_owned(),
+    })
+}
+
+fn generate_token() -> SessionToken {
+    let raw = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    SessionToken::parse(&raw).expect("generated token meets length requirement")
+}
+
+fn session_cookie(token: &SessionToken) -> Cookie<'static> {
+    Cookie::build((SESSION_COOKIE, token.as_str().to_owned()))
+        .http_only(true)
+        .same_site(SameSite::Strict)
+        .path("/")
+        .build()
+}
+
+async fn start_session(state: &AppState, user_id: UserId) -> SessionToken {
+    let sessions = state.backend.sessions();
+    let token = generate_token();
+    let session = Session::new(
+        SessionId::new(uuid::Uuid::new_v4()),
+        user_id,
+        token.clone(),
+        OffsetDateTime::now_utc() + Duration::days(30),
+    );
+    create_session(&*sessions, session).await;
+    token
+}
+
+fn abuse_error(e: AbuseError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        AbuseError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
+        AbuseError::AddressBlocked => error(StatusCode::FORBIDDEN, "address is blocked"),
+        AbuseError::RateLimited => error(StatusCode::TOO_MANY_REQUESTS, "slow down"),
+        AbuseError::SlowMode => error(StatusCode::TOO_MANY_REQUESTS, "slow down"),
+        AbuseError::ChallengeRequired => {
+            error(StatusCode::PRECONDITION_REQUIRED, "challenge required")
+        }
+    }
+}
+
+fn admission_error(e: AdmissionError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        AdmissionError::CodeRequired => {
+            error(StatusCode::FORBIDDEN, "an invitation code is required")
+        }
+        AdmissionError::CodeNotUsable(SpendError::Unknown) => {
+            error(StatusCode::FORBIDDEN, "unknown invitation code")
+        }
+        AdmissionError::CodeNotUsable(SpendError::AlreadySpent) => {
+            error(StatusCode::FORBIDDEN, "invitation already used")
+        }
+        AdmissionError::CodeNotUsable(SpendError::Expired) => {
+            error(StatusCode::FORBIDDEN, "invitation expired")
+        }
+    }
+}
+
+async fn topic_response(
+    state: &AppState,
+    topic: &domain::Topic,
+) -> Result<Json<TopicResponse>, (StatusCode, Json<ErrorResponse>)> {
+    let sections = state.backend.sections();
+    let users = state.backend.users();
+    let reports = state.backend.reports();
+    let section = sections
+        .find_by_id(topic.section_id())
+        .await
+        .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "section missing"))?;
+    let author = users
+        .find_by_id(topic.author_id())
+        .await
+        .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "author missing"))?;
+    let created_at = topic
+        .created_at()
+        .format(&Rfc3339)
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "bad timestamp"))?;
+    let group_slug = match topic.group_id() {
+        Some(group_id) => {
+            let groups = state.backend.groups();
+            groups
+                .find_by_id(group_id)
+                .await
+                .map(|g| g.slug().as_str().to_owned())
+        }
+        None => None,
+    };
+    Ok(Json(TopicResponse {
+        id: topic.id().as_uuid().to_string(),
+        section_slug: section.slug().as_str().to_owned(),
+        group_slug,
+        title: topic.title().as_str().to_owned(),
+        body: topic.body().as_str().to_owned(),
+        tags: topic
+            .tags()
+            .as_slice()
+            .iter()
+            .map(|t| t.as_str().to_owned())
+            .collect(),
+        author_username: author.username().as_str().to_owned(),
+        created_at,
+        deleted: topic.is_deleted(),
+        deleted_reason: topic.deletion().map(|d| d.reason().as_str().to_owned()),
+        edited: topic.is_edited(),
+        postscore: topic.postscore().to_db(),
+        pending: topic.is_pending(),
+        draft: topic.is_draft(),
+        sticky: topic.is_sticky(),
+        off_front: topic.is_off_front(),
+        resolved: topic.is_resolved(),
+        minor: topic.revision().map(|r| r.is_minor()).unwrap_or(false),
+        open_reports: count_open_for_topic(&*reports, topic.id()).await,
+    }))
+}
+
+async fn comment_response(
+    state: &AppState,
+    comment: &domain::Comment,
+) -> Result<CommentResponse, (StatusCode, Json<ErrorResponse>)> {
+    let users = state.backend.users();
+    let author = users
+        .find_by_id(comment.author_id())
+        .await
+        .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "author missing"))?;
+    let created_at = comment
+        .created_at()
+        .format(&Rfc3339)
+        .map_err(|_| error(StatusCode::INTERNAL_SERVER_ERROR, "bad timestamp"))?;
+    Ok(CommentResponse {
+        id: comment.id().as_uuid().to_string(),
+        topic_id: comment.topic_id().as_uuid().to_string(),
+        parent_id: comment.parent_id().map(|p| p.as_uuid().to_string()),
+        body: comment.body().as_str().to_owned(),
+        author_username: author.username().as_str().to_owned(),
+        created_at,
+        deleted: comment.is_deleted(),
+        deleted_reason: comment.deletion().map(|d| d.reason().as_str().to_owned()),
+        edited: comment.is_edited(),
+        ignored: false,
+    })
+}
+
+fn restore_error(e: RestoreError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        RestoreError::NotFound => error(StatusCode::NOT_FOUND, "not found"),
+        RestoreError::NotAuthorized => error(StatusCode::FORBIDDEN, "not authorized"),
+        RestoreError::NotDeleted => error(StatusCode::UNPROCESSABLE_ENTITY, "not deleted"),
+    }
+}
+
+fn ban_state_of(ban: Option<&domain::Ban>) -> BanStateResponse {
+    BanStateResponse {
+        banned: ban.is_some(),
+        reason: ban.map(|ban| ban.reason().as_str().to_owned()),
+        until: ban
+            .and_then(|ban| ban.until())
+            .and_then(|until| until.format(&Rfc3339).ok()),
+    }
+}
+
+mod accounts;
+mod content;
+mod credentials;
+mod discovery;
+mod engagement;
+mod media;
+mod moderation;
+mod personal;
+mod reports;
+mod writing;
+
+pub use accounts::*;
+pub use content::*;
+pub use credentials::*;
+pub use discovery::*;
+pub use engagement::*;
+pub use media::*;
+pub use moderation::*;
+pub use personal::*;
+pub use reports::*;
+pub use writing::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_tokens_meet_minimum_length_and_are_distinct() {
+        let a = generate_token();
+        let b = generate_token();
+        assert!(a.as_str().len() >= 32);
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn an_account_without_a_ban_is_answered_as_not_banned() {
+        let state = ban_state_of(None);
+        assert!(!state.banned);
+        assert_eq!(state.reason, None);
+        assert_eq!(state.until, None);
+    }
+
+    #[test]
+    fn a_ban_is_answered_with_its_reason_and_its_end() {
+        let start = OffsetDateTime::UNIX_EPOCH;
+        let ban = domain::Ban::new(
+            domain::UserId::new(uuid::Uuid::nil()),
+            domain::Reason::parse("spam").unwrap(),
+            start,
+            Some(start + Duration::days(2)),
+        );
+        let state = ban_state_of(Some(&ban));
+        assert!(state.banned);
+        assert_eq!(state.reason, Some("spam".to_owned()));
+        assert_eq!(state.until, Some("1970-01-03T00:00:00Z".to_owned()));
+    }
+
+    #[test]
+    fn session_cookie_is_http_only_and_strict() {
+        let token = SessionToken::parse("0123456789abcdef").unwrap();
+        let cookie = session_cookie(&token);
+        assert_eq!(cookie.name(), SESSION_COOKIE);
+        assert_eq!(cookie.value(), token.as_str());
+        assert_eq!(cookie.http_only(), Some(true));
+        assert_eq!(cookie.same_site(), Some(SameSite::Strict));
+        assert_eq!(cookie.path(), Some("/"));
+    }
+}
