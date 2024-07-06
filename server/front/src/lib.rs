@@ -25,6 +25,7 @@ pub fn search_address(criteria: &Criteria) -> String {
 pub struct App {
     client: ApiClient,
     default_theme: Theme,
+    anonymous: bool,
 }
 
 impl App {
@@ -32,7 +33,12 @@ impl App {
         Ok(Self {
             client: ApiClient::new(&config.server_url)?,
             default_theme: config.theme,
+            anonymous: config.anonymous,
         })
+    }
+
+    pub fn anonymous(&self) -> bool {
+        self.anonymous
     }
 
     pub fn api(&self) -> &ApiClient {

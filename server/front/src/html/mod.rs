@@ -130,6 +130,7 @@ pub struct SectionView {
 #[derive(Clone, Default)]
 pub struct SubjectView {
     pub holding: bool,
+    pub answering: bool,
     pub writer: bool,
     pub standing: Option<String>,
     pub token: String,

@@ -51,6 +51,7 @@ pub(super) async fn edit_subject(
     }
     Ok(match app.api().edit_topic(&session, &id, &body).await {
         Ok(_) => see_other(&guard, &topic_address(&id, 1)),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -112,6 +113,7 @@ pub(super) async fn edit_remark(
             .await
         {
             Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
+            Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
             Err(error) => render(
                 &guard,
                 StatusCode::UNPROCESSABLE_ENTITY,
@@ -168,6 +170,7 @@ pub(super) async fn remove_subject(
     let body = client::Removal::new(form.reason.trim());
     Ok(match app.api().delete_topic(&session, &id, &body).await {
         Ok(_) => see_other(&guard, &topic_address(&id, 1)),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -221,6 +224,7 @@ pub(super) async fn restore_subject(
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
     Ok(match app.api().restore_topic(&session, &id).await {
         Ok(_) => see_other(&guard, &topic_address(&id, 1)),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -276,6 +280,7 @@ pub(super) async fn remove_remark(
             .await
         {
             Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
+            Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
             Err(error) => {
                 let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
                 render(
@@ -335,6 +340,7 @@ pub(super) async fn restore_remark(
     Ok(
         match app.api().restore_comment(&session, &id, &remark).await {
             Ok(_) => see_other(&guard, &remark_anchor(&id, &remark)),
+            Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
             Err(error) => {
                 let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
                 render(

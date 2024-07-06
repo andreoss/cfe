@@ -477,19 +477,20 @@ fn picture_removal_address(topic_id: &str, image_id: &str) -> String {
 }
 
 fn subject_actions(subject: &Subject, view: &SubjectView) -> String {
-    if !view.holding {
+    if !view.holding && !view.answering {
         return String::new();
     }
-    let mut links = vec![
-        format!(
-            "<a href=\"{}\">Answer</a>",
-            escape(&reply_address(&subject.id))
-        ),
-        format!(
-            "<a href=\"{}\">Change</a>",
-            escape(&subject_edit_address(&subject.id))
-        ),
-    ];
+    let mut links = vec![format!(
+        "<a href=\"{}\">Answer</a>",
+        escape(&reply_address(&subject.id))
+    )];
+    if !view.holding {
+        return format!("<p class=\"actions\">{}</p>\n", links.join(" | "));
+    }
+    links.push(format!(
+        "<a href=\"{}\">Change</a>",
+        escape(&subject_edit_address(&subject.id))
+    ));
     links.push(match subject.deleted {
         true => format!(
             "<a href=\"{}\">Bring back</a>",

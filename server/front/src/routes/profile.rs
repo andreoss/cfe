@@ -92,6 +92,7 @@ pub(super) async fn change_bio(
         .map(|words| words.to_owned());
     match app.api().update_bio(&session, words.as_deref()).await {
         Ok(_) => (StatusCode::SEE_OTHER, [(header::LOCATION, address)]).into_response(),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => match app.profile(&username).await {
             Ok(Some(profile)) => render(
                 &guard,

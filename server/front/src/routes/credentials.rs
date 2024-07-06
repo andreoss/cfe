@@ -35,6 +35,7 @@ pub(super) async fn change_password(
         .await
     {
         Ok(cookie) => went(&guard, &cookie, &home_of(chrome.account_name())),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -77,6 +78,7 @@ pub(super) async fn request_email(
     };
     match app.api().request_email_change(&session, &form.email).await {
         Ok(()) => render(&guard, StatusCode::OK, mailed(&chrome)),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -106,6 +108,7 @@ pub(super) async fn confirm_email(
     }
     match app.api().confirm_email(&form.code).await {
         Ok(user) => went(&guard, &None, &home_of(Some(&user.username))),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -142,6 +145,7 @@ pub(super) async fn deregister(
     };
     match app.api().deregister(&session).await {
         Ok(cookie) => went(&guard, &cookie, "/"),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -180,6 +184,7 @@ pub(super) async fn request_reset(
     }
     match app.api().request_reset(&form.email).await {
         Ok(()) => render(&guard, StatusCode::OK, mailed(&chrome)),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -235,6 +240,7 @@ pub(super) async fn confirm_reset(
         .await
     {
         Ok(()) => went(&guard, &None, "/sign-in"),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -279,6 +285,7 @@ pub(super) async fn activate(
             "The account is active",
             "The account is active now. Sign in to use it.",
         ),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -330,6 +337,7 @@ pub(super) async fn register(
     }
     match app.api().register(&body).await {
         Ok(session) => signed_in(&session, "/"),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -382,6 +390,7 @@ pub(super) async fn sign_in(
     }
     match app.api().sign_in(&form.username, &form.password).await {
         Ok(session) => signed_in(&session, &address),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,

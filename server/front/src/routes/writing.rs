@@ -7,9 +7,9 @@ pub(super) async fn subject_form(
 ) -> Response {
     let address = html::subject_form_address(&slug);
     let (guard, chrome) = opened(&app, &headers, &address).await;
-    let Some(_session) = session_of(&headers) else {
+    if session_of(&headers).is_none() && !app.anonymous() {
         return sign_in_first(&guard, &address);
-    };
+    }
     let Some(section) = (match app.section(&slug).await {
         Ok(section) => section,
         Err(error) => {
@@ -52,8 +52,10 @@ pub(super) async fn add_subject(
     if !guard.allows(form.token.as_deref()) {
         return expired(&guard, &chrome);
     }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+    let session = match session_of(&headers) {
+        Some(session) => session,
+        None if app.anonymous() => String::new(),
+        None => return sign_in_first(&guard, &address),
     };
     let Some(section) = (match app.section(&slug).await {
         Ok(section) => section,
@@ -77,6 +79,7 @@ pub(super) async fn add_subject(
     }
     match app.api().create_topic(&session, &slug, &body).await {
         Ok(subject) => see_other(&guard, &topic_address(&subject.id, 1)),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => render(
             &guard,
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -97,9 +100,9 @@ pub(super) async fn reply_form(
 ) -> Response {
     let address = reply_address(&id, query.parent.as_deref());
     let (guard, chrome) = opened(&app, &headers, &address).await;
-    let Some(_session) = session_of(&headers) else {
+    if session_of(&headers).is_none() && !app.anonymous() {
         return sign_in_first(&guard, &address);
-    };
+    }
     let Some(subject) = (match app.subject(session_of(&headers).as_deref(), &id).await {
         Ok(subject) => subject,
         Err(error) => {
@@ -152,8 +155,10 @@ pub(super) async fn add_comment(
     if !guard.allows(form.token.as_deref()) {
         return expired(&guard, &chrome);
     }
-    let Some(session) = session_of(&headers) else {
-        return sign_in_first(&guard, &address);
+    let session = match session_of(&headers) {
+        Some(session) => session,
+        None if app.anonymous() => String::new(),
+        None => return sign_in_first(&guard, &address),
     };
     let mut body = client::NewRemark::new(&form.body);
     if let Some(parent_id) = parent {
@@ -168,6 +173,7 @@ pub(super) async fn add_comment(
                 client::encode_path(&comment.id)
             ),
         ),
+        Err(error) if server_side(&error) => away(&guard, &chrome, &error.to_string()),
         Err(error) => {
             let subject: Option<client::Subject> = app
                 .subject(session_of(&headers).as_deref(), &id)

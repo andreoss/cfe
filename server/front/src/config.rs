@@ -4,12 +4,14 @@ use std::collections::BTreeMap;
 pub const BIND_ADDR: &str = "BIND_ADDR";
 pub const SERVER_URL: &str = "SERVER_URL";
 pub const THEME: &str = "THEME";
+pub const ANONYMOUS_ENABLE: &str = "ANONYMOUS_ENABLE";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub bind_addr: String,
     pub server_url: String,
     pub theme: Theme,
+    pub anonymous: bool,
 }
 
 impl Config {
@@ -23,7 +25,21 @@ impl Config {
             server_url: text(vars, SERVER_URL, "http://127.0.0.1:8080"),
             theme: Theme::parse(text(vars, THEME, Theme::default().name()).as_str())
                 .unwrap_or_default(),
+            anonymous: switched_on(vars, ANONYMOUS_ENABLE),
         }
+    }
+}
+
+fn switched_on(vars: &BTreeMap<String, String>, name: &str) -> bool {
+    match vars.get(name).map(|raw| raw.trim()) {
+        Some(value) => {
+            !value.is_empty()
+                && !value.eq_ignore_ascii_case("0")
+                && !value.eq_ignore_ascii_case("false")
+                && !value.eq_ignore_ascii_case("no")
+                && !value.eq_ignore_ascii_case("off")
+        }
+        None => false,
     }
 }
 
@@ -51,6 +67,23 @@ mod tests {
         assert_eq!(config.bind_addr, "127.0.0.1:8081");
         assert_eq!(config.server_url, "http://127.0.0.1:8080");
         assert_eq!(config.theme, Theme::Light);
+        assert!(!config.anonymous);
+    }
+
+    #[test]
+    fn strangers_are_welcome_once_the_knob_is_set() {
+        for raw in ["1", "true", "TRUE", "yes", "on", "anything"] {
+            let config = Config::from_vars(&vars(&[(ANONYMOUS_ENABLE, raw)]));
+            assert!(config.anonymous, "{raw}");
+        }
+    }
+
+    #[test]
+    fn a_knob_turned_off_is_not_a_knob_set() {
+        for raw in ["", "  ", "0", "false", "no", "off", "OFF"] {
+            let config = Config::from_vars(&vars(&[(ANONYMOUS_ENABLE, raw)]));
+            assert!(!config.anonymous, "{raw}");
+        }
     }
 
     #[test]

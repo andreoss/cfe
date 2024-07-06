@@ -63,6 +63,7 @@ pub(super) async fn topic(
                     &comments,
                     &html::SubjectView {
                         holding,
+                        answering: holding || app.anonymous(),
                         standing: chrome.standing().map(str::to_owned),
                         writer: chrome.account_name() == Some(subject.author_username.as_str()),
                         token: guard.token().to_owned(),
