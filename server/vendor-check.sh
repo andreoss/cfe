@@ -2,7 +2,7 @@
 set -e
 cd "$(dirname "$0")"
 
-WORK="${VENDOR_CHECK_DIR:-${TMPDIR:-/tmp}/tcbs-vendor-$$}"
+WORK="${VENDOR_CHECK_DIR:-$(pwd)/../scratch/vendor-check-$$}"
 mkdir -p "$WORK"
 MARIADB_CONTAINER="tcbs-vendor-check-mariadb-$$"
 cleanup() {
