@@ -42,6 +42,12 @@ Behaviour knobs (`RATE_LIMIT_*`, `SLOW_MODE_*`, `CHALLENGE_*`,
 `INVITATION_REQUIRED`, ...) are configuration with defaults, settable
 without a rebuild.
 
+Set `ANONYMOUS_ENABLE` on both services to let a reader write a subject
+or a remark without signing in. The api keeps one reserved account for
+them all, named by `ANONYMOUS_USERNAME` (`anonymous` by default), and
+everything tied to an account -- editing, moderation, settings and the
+personal lists -- still asks for one.
+
 == Test
 
 - `cd server && cargo test` -- domain, app, adapter, client and front
