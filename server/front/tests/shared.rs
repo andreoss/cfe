@@ -1,10 +1,6 @@
 use front::config::Config;
 use front::routes;
 
-// Two helpers every front test needs and no two of them should write twice:
-// an http client that does not follow a redirect, so a test can read one,
-// and a front started against a board, answering the address it was given.
-
 pub fn http() -> reqwest::Client {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
