@@ -1,12 +1,3 @@
-//! A test double that serves canned http over tcp.
-//!
-//! It is a development-only crate: the binaries never depend on it. It
-//! binds port zero and announces the address it was given, so a test
-//! never races another for a port. It reads a request to its declared
-//! length rather than to whatever the first read happened to return, so
-//! a body split across two packets is still one whole request. Every
-//! answer closes the connection, so no client waits on keep-alive.
-
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -14,26 +5,18 @@ use tokio::net::{TcpListener, TcpStream};
 
 const READ_LIMIT: usize = 1 << 20;
 
-/// What the stub answers with.
-/// A decision made from the request target alone.
 type Decider = dyn Fn(&str) -> Reply + Send + Sync;
-/// A decision made from the method and the request target.
 type MethodDecider = dyn Fn(&str, &str) -> Reply + Send + Sync;
 
 #[derive(Clone)]
 pub enum Answer {
-    /// The same status, type and body for every request.
     Fixed {
         status: &'static str,
         content_type: &'static str,
         body: &'static str,
     },
-    /// A decision made per request, given the request target.
     Routed(Arc<Decider>),
-    /// A decision made per request, given the method and the request target.
     MethodRouted(Arc<MethodDecider>),
-    /// A whole http response, written as it stands, for a test that built
-    /// its own bytes.
     Raw(&'static str),
 }
 
@@ -53,7 +36,6 @@ impl Answer {
         Answer::Routed(Arc::new(decide))
     }
 
-    /// A decision made per request, given the method and the request target.
     pub fn method_routed<F>(decide: F) -> Self
     where
         F: Fn(&str, &str) -> Reply + Send + Sync + 'static,
@@ -61,7 +43,6 @@ impl Answer {
         Answer::MethodRouted(Arc::new(decide))
     }
 
-    /// A whole http response, written as it stands.
     pub fn raw(response: &'static str) -> Self {
         Answer::Raw(response)
     }
@@ -95,7 +76,6 @@ impl Reply {
     }
 }
 
-/// One request the stub read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Seen {
     pub method: String,
@@ -105,31 +85,25 @@ pub struct Seen {
 }
 
 impl Seen {
-    /// The request as it arrived.
     pub fn raw(&self) -> &str {
         &self.raw
     }
 
-    /// The path, without the query.
     pub fn path(&self) -> &str {
         self.target.split('?').next().unwrap_or("/")
     }
 
-    /// What the front's log files record: the method and the target.
     pub fn call(&self) -> String {
         format!("{} {}", self.method, self.target)
     }
 }
 
-/// A running stub. Dropping it leaves the listener behind until the
-/// task notices; tests simply stop using the address.
 pub struct Stub {
     address: SocketAddr,
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
 impl Stub {
-    /// Serves `answer` until the process ends.
     pub async fn serve(answer: Answer) -> Stub {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -150,12 +124,10 @@ impl Stub {
         Self { address, seen }
     }
 
-    /// The address to hand the client, scheme included.
     pub fn base(&self) -> String {
         format!("http://{}", self.address)
     }
 
-    /// The address without the scheme.
     pub fn address(&self) -> SocketAddr {
         self.address
     }
@@ -219,8 +191,6 @@ async fn serve_one(mut socket: TcpStream, answer: Answer, sink: Arc<Mutex<Vec<Se
     let _ = socket.shutdown().await;
 }
 
-/// Reads until the headers end and, if a body was declared, until that
-/// many bytes of it have arrived.
 async fn read_request(socket: &mut TcpStream) -> Option<String> {
     let mut read = Vec::new();
     let mut buffer = [0u8; 4096];
@@ -265,7 +235,6 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
-/// An address nothing answers on: bound, then released.
 pub async fn closed_port() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -273,11 +242,9 @@ pub async fn closed_port() -> String {
     format!("http://{address}")
 }
 
-/// The same record of what a stub saw, as a value.
 pub struct SeenLog(Arc<Mutex<Vec<Seen>>>);
 
 impl SeenLog {
-    /// The last request as it arrived, or an empty string.
     pub fn last(&self) -> String {
         self.requests()
             .last()
@@ -285,12 +252,10 @@ impl SeenLog {
             .unwrap_or_default()
     }
 
-    /// Every body the stub read, in order.
     pub fn bodies(&self) -> Vec<String> {
         self.requests().into_iter().map(|s| s.body).collect()
     }
 
-    /// Every request as it arrived, in order.
     pub fn raws(&self) -> Vec<String> {
         self.requests().into_iter().map(|s| s.raw).collect()
     }
@@ -315,7 +280,6 @@ impl From<Arc<Mutex<Vec<Seen>>>> for SeenLog {
 }
 
 impl Stub {
-    /// The log of every request, kept across calls.
     pub fn log(&self) -> SeenLog {
         SeenLog(Arc::clone(&self.seen))
     }
