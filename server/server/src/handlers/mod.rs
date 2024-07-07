@@ -60,6 +60,14 @@ pub struct AppState {
     pub guest: Option<domain::Username>,
 }
 
+impl AppState {
+    pub fn limits_for(&self, author: &domain::User) -> app::Limits {
+        let mut limits = self.limits;
+        limits.account_stands_for_many = self.guest.as_ref() == Some(author.username());
+        limits
+    }
+}
+
 #[derive(Deserialize)]
 pub struct RegisterRequest {
     pub username: String,
@@ -2186,5 +2194,65 @@ mod anonymous_tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[cfg(test)]
+mod pooled_tests {
+    use super::*;
+    use app::PasswordHasher;
+    use std::sync::Arc;
+
+    fn author(name: &str) -> domain::User {
+        domain::User::register(
+            domain::UserId::new(uuid::Uuid::from_u128(11)),
+            domain::Username::parse(name).unwrap(),
+            domain::Email::parse("someone@example.com").unwrap(),
+            crate::hasher::Argon2Hasher.hash("secret11"),
+        )
+    }
+
+    async fn state(guest: Option<&str>) -> AppState {
+        AppState {
+            backend: Arc::new(crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await),
+            mailer: crate::mail::build(),
+            challenge: crate::challenge::build(),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+            guest: guest.map(|raw| domain::Username::parse(raw).unwrap()),
+        }
+    }
+
+    #[tokio::test]
+    async fn the_reserved_account_does_not_pool_what_is_counted_per_account() {
+        let state = state(Some("anonymous")).await;
+        assert!(
+            state
+                .limits_for(&author("anonymous"))
+                .account_stands_for_many
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ordinary_author_is_counted_per_account_as_before() {
+        let state = state(Some("anonymous")).await;
+        assert!(
+            !state
+                .limits_for(&author("alice_01"))
+                .account_stands_for_many
+        );
+    }
+
+    #[tokio::test]
+    async fn a_board_that_welcomes_nobody_pools_nothing() {
+        let state = state(None).await;
+        assert!(
+            !state
+                .limits_for(&author("anonymous"))
+                .account_stands_for_many
+        );
     }
 }

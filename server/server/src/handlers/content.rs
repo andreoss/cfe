@@ -364,7 +364,7 @@ pub async fn create_topic_handler(
             addr,
             body.challenge.as_deref(),
             now,
-            state.limits,
+            state.limits_for(&current),
             state.challenge_rules,
         )
         .await

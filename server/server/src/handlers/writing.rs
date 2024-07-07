@@ -60,7 +60,7 @@ pub async fn post_comment_handler(
             addr,
             body.challenge.as_deref(),
             now,
-            state.limits,
+            state.limits_for(&current),
             state.challenge_rules,
         )
         .await

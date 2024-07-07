@@ -17,6 +17,7 @@ pub struct Limits {
     pub rate_limit_window: Duration,
     pub slow_mode_score_floor: i32,
     pub slow_mode_interval: Duration,
+    pub account_stands_for_many: bool,
 }
 
 impl Default for Limits {
@@ -27,6 +28,7 @@ impl Default for Limits {
             rate_limit_window: RATE_LIMIT_WINDOW,
             slow_mode_score_floor: SLOW_MODE_SCORE_FLOOR,
             slow_mode_interval: SLOW_MODE_INTERVAL,
+            account_stands_for_many: false,
         }
     }
 }
@@ -88,7 +90,8 @@ pub async fn enforce_posting(
     if challenged && !moderator && !challenge.verify(answer).await {
         return Err(AbuseError::ChallengeRequired);
     }
-    if !moderator
+    let own = !moderator && !limits.account_stands_for_many;
+    if own
         && user.score().value() < limits.slow_mode_score_floor
         && let Some(last) = abuse
             .last_post_by_user(user.id())
@@ -98,24 +101,24 @@ pub async fn enforce_posting(
     {
         return Err(AbuseError::SlowMode);
     }
-    if !moderator {
-        let since = now - limits.rate_limit_window;
-        if abuse
+    let since = now - limits.rate_limit_window;
+    if own
+        && abuse
             .count_posts_by_user(user.id(), since)
             .await
             .map_err(AbuseError::Storage)?
             >= limits.account_rate_limit_max
-        {
-            return Err(AbuseError::RateLimited);
-        }
-        if abuse
+    {
+        return Err(AbuseError::RateLimited);
+    }
+    if !moderator
+        && abuse
             .count_posts_by_address(addr, since)
             .await
             .map_err(AbuseError::Storage)?
             >= limits.rate_limit_max
-        {
-            return Err(AbuseError::RateLimited);
-        }
+    {
+        return Err(AbuseError::RateLimited);
     }
     Ok(())
 }
@@ -1174,5 +1177,63 @@ mod tests {
     async fn a_block_check_that_cannot_be_run_is_a_storage_fault() {
         let result = is_address_blocked(&FaultAbuseRepo, &addr(), OffsetDateTime::UNIX_EPOCH).await;
         assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    fn pooled() -> Limits {
+        Limits {
+            account_stands_for_many: true,
+            ..Limits::default()
+        }
+    }
+
+    async fn posting(abuse: &FakeAbuseRepo, user: &User, limits: Limits) -> Result<(), AbuseError> {
+        enforce_posting(
+            abuse,
+            &FakeChallenge::accepting(),
+            user,
+            &addr(),
+            None,
+            OffsetDateTime::UNIX_EPOCH,
+            limits,
+            ChallengeRules::default(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn an_account_that_stands_for_many_is_not_held_by_slow_mode() {
+        let abuse = FakeAbuseRepo::new();
+        abuse.set_last_post(UserId::new(uuid::Uuid::nil()), OffsetDateTime::UNIX_EPOCH);
+        let user = plain_user(uuid::Uuid::nil());
+        assert_eq!(
+            posting(&abuse, &user, Limits::default()).await,
+            Err(AbuseError::SlowMode)
+        );
+        assert_eq!(posting(&abuse, &user, pooled()).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn an_account_that_stands_for_many_is_not_rated_by_its_own_count() {
+        let abuse = FakeAbuseRepo::new();
+        for _ in 0..ACCOUNT_RATE_LIMIT_MAX {
+            abuse.set_last_post(UserId::new(uuid::Uuid::nil()), OffsetDateTime::UNIX_EPOCH);
+        }
+        let user = established_user(uuid::Uuid::nil());
+        assert_eq!(
+            posting(&abuse, &user, Limits::default()).await,
+            Err(AbuseError::RateLimited)
+        );
+        assert_eq!(posting(&abuse, &user, pooled()).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn an_account_that_stands_for_many_is_still_rated_by_its_address() {
+        let abuse = FakeAbuseRepo::new();
+        abuse.set_address_posts(&addr(), OffsetDateTime::UNIX_EPOCH, RATE_LIMIT_MAX);
+        let user = established_user(uuid::Uuid::nil());
+        assert_eq!(
+            posting(&abuse, &user, pooled()).await,
+            Err(AbuseError::RateLimited)
+        );
     }
 }

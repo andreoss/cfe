@@ -77,11 +77,12 @@ When('another stranger adds a remark', async function () {
   this.answer = await this.board.addRemarkAsStranger(this.second)
 })
 
-Then('that stranger is asked to wait', function () {
-  assert.equal(this.answer.accepted, false, 'the second write should be held back')
+Then('that remark is on the subject too', async function () {
   assert.equal(
-    this.answer.status,
-    429,
-    `being held back is a 429, was ${this.answer.status}`,
+    this.answer.accepted,
+    true,
+    `one stranger should not hold back the next, answered ${this.answer.status}`,
   )
+  const found = await this.board.remarksOn(this.second)
+  assert.equal(found.present, true, 'the second remark should be on the subject')
 })
