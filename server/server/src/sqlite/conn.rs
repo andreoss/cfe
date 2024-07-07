@@ -58,7 +58,10 @@ mod tests {
     #[test]
     fn strips_the_scheme_to_get_a_path() {
         assert_eq!(path_from_url("sqlite://forum.db"), "forum.db");
-        assert_eq!(path_from_url("sqlite:///tmp/forum.db"), "/tmp/forum.db");
+        assert_eq!(
+            path_from_url("sqlite:///var/boards/forum.db"),
+            "/var/boards/forum.db"
+        );
         assert_eq!(path_from_url("sqlite://:memory:"), ":memory:");
     }
 

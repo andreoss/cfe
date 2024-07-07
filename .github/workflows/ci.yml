@@ -38,12 +38,22 @@ jobs:
       - name: Start the board
         working-directory: server
         run: |
-          (env BIND_ADDR=127.0.0.1:58080 DATABASE_URL=sqlite:///tmp/ci.db OPERATOR_USERNAME=admin OPERATOR_PASSWORD=admin ./target/debug/server > /tmp/server.log 2>&1 &)
+          mkdir -p scratch
+          env BIND_ADDR=127.0.0.1:0 DATABASE_URL=sqlite://scratch/suite.db \
+            OPERATOR_USERNAME=admin OPERATOR_PASSWORD=admin \
+            ./target/debug/server > scratch/api.log 2>&1 &
           for i in $(seq 1 60); do
-            curl -s -o /dev/null http://127.0.0.1:58080/api/sections && exit 0 || sleep 1
+            grep -q 'listening on' scratch/api.log && break
+            sleep 1
           done
-          cat /tmp/server.log
-          exit 1
+          address=$(sed -n 's/^api: listening on //p' scratch/api.log | head -1)
+          if [ -z "$address" ]; then
+            cat scratch/api.log
+            exit 1
+          fi
+          curl -s -o /dev/null --max-time 10 -H 'Connection: close' \
+            "http://$address/api/sections" || { cat scratch/api.log; exit 1; }
+          echo "BOARD_URL=http://$address" >> "$GITHUB_ENV"
       - name: Run the scenario suite against the clone
         working-directory: bdd
-        run: TARGET=clone CLONE_URL=http://127.0.0.1:58080 npm test
+        run: TARGET=clone CLONE_URL="$BOARD_URL" npm test
