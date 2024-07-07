@@ -26,6 +26,17 @@ export function board() {
     return response
   }
 
+  async function stranger(path, init = {}) {
+    return fetch(`${base}${path}`, {
+      ...init,
+      headers: {
+        ...(init.body ? { 'content-type': 'application/json' } : {}),
+        ...(init.headers ?? {}),
+      },
+      redirect: 'manual',
+    })
+  }
+
   async function ensureReader() {
     const who = people.reader
     await send('/api/register', {
@@ -342,6 +353,64 @@ export function board() {
       if (response.status !== 200) return ''
       const body = await response.json()
       return (body.items ?? [])[0]?.title ?? ''
+    },
+
+    strangerName() {
+      return process.env.CLONE_STRANGER ?? 'anonymous'
+    },
+
+    async welcomesStrangers() {
+      const response = await stranger(`/api/users/${this.strangerName()}`)
+      return response.status === 200
+    },
+
+    async addRemarkAsStranger(text) {
+      if (!subject) await this.subjectToWriteOn()
+      const response = await stranger(`/api/topics/${subject.id}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ body: text }),
+      })
+      return { accepted: response.status >= 200 && response.status < 300, status: response.status }
+    },
+
+    async startSubjectAsStranger() {
+      const where = (await this.sections())[0]
+      const title = `A subject from a stranger ${Date.now().toString(36)}`
+      const response = await stranger(`/api/sections/${where}/topics`, {
+        method: 'POST',
+        body: JSON.stringify({ title, body: 'Written without signing in.', tags: [] }),
+      })
+      if (response.status < 200 || response.status >= 300) {
+        return { accepted: false, status: response.status }
+      }
+      const topic = await response.json()
+      subject = { id: topic.id }
+      return {
+        accepted: true,
+        status: response.status,
+        title,
+        author: topic.author_username,
+        pending: topic.pending === true,
+      }
+    },
+
+    async changeSubjectAsStranger() {
+      if (!subject) await this.subjectToWriteOn()
+      const response = await stranger(`/api/topics/${subject.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: 'A subject, retitled by nobody', body: 'changed', tags: [] }),
+      })
+      return { accepted: response.status >= 200 && response.status < 300, status: response.status }
+    },
+
+    async askForTheBookmarksAsStranger() {
+      const response = await stranger('/api/bookmarks')
+      return { accepted: response.status === 200, status: response.status }
+    },
+
+    async remarkAuthorOn(text) {
+      const found = await this.remarksOn(text)
+      return found.author ?? ''
     },
   }
 }
