@@ -12,6 +12,10 @@ use client::{
 use config::Config;
 use theme::Theme;
 
+pub fn listening(address: &std::net::SocketAddr) -> String {
+    format!("front: listening on {address}")
+}
+
 pub fn search_address(criteria: &Criteria) -> String {
     format!(
         "/search?q={}&scope={}&order={}",
@@ -169,5 +173,21 @@ mod tests {
         assert_eq!(app.theme_for(Some("dark")), Theme::Dark);
         assert_eq!(app.theme_for(Some("neon")), Theme::Light);
         assert_eq!(app.theme_for(None), Theme::Light);
+    }
+
+    #[tokio::test]
+    async fn the_announcement_names_the_port_it_was_given_not_the_one_asked_for() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bound = listener.local_addr().unwrap();
+        let said = listening(&bound);
+        assert!(said.contains(&bound.port().to_string()), "{said}");
+        assert!(!said.ends_with(":0"), "{said}");
+    }
+
+    #[tokio::test]
+    async fn the_announcement_carries_the_whole_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bound = listener.local_addr().unwrap();
+        assert!(listening(&bound).contains("127.0.0.1"), "{bound}");
     }
 }

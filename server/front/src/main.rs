@@ -17,7 +17,13 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    println!("front: listening on {}", config.bind_addr);
+    match listener.local_addr() {
+        Ok(bound) => println!("{}", front::listening(&bound)),
+        Err(error) => {
+            eprintln!("front: cannot read the address it was given: {error}");
+            std::process::exit(1);
+        }
+    }
     if let Err(error) = axum::serve(listener, front::routes::router(app)).await {
         eprintln!("front: {error}");
         std::process::exit(1);

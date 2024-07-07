@@ -119,6 +119,10 @@ fn chosen(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|raw| !raw.is_empty())
 }
 
+fn listening(address: &std::net::SocketAddr) -> String {
+    format!("api: listening on {address}")
+}
+
 pub fn switched_on(raw: &str) -> bool {
     let value = raw.trim();
     !value.is_empty()
@@ -512,10 +516,45 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&bind_addr)
         .await
         .expect("bind listener");
+    println!(
+        "{}",
+        listening(&listener.local_addr().expect("the bound address"))
+    );
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
     .await
     .expect("serve");
+}
+
+#[cfg(test)]
+mod boot_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn the_announcement_names_the_port_it_was_given_not_the_one_asked_for() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bound = listener.local_addr().unwrap();
+        let said = listening(&bound);
+        assert!(said.contains(&bound.port().to_string()), "{said}");
+        assert!(!said.ends_with(":0"), "{said}");
+    }
+
+    #[tokio::test]
+    async fn the_announcement_carries_the_whole_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let bound = listener.local_addr().unwrap();
+        assert!(listening(&bound).contains("127.0.0.1"), "{bound}");
+    }
+
+    #[test]
+    fn a_knob_is_set_when_it_names_anything_but_a_refusal() {
+        for raw in ["1", "true", "YES", "on", "anything"] {
+            assert!(switched_on(raw), "{raw}");
+        }
+        for raw in ["", "  ", "0", "false", "no", "OFF"] {
+            assert!(!switched_on(raw), "{raw}");
+        }
+    }
 }
