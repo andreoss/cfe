@@ -71,3 +71,17 @@ Then('the ask is refused', function () {
     `a stranger should not read an account's own list, answered ${this.answer.status}`,
   )
 })
+
+When('another stranger adds a remark', async function () {
+  this.second = `A remark from another stranger ${Date.now().toString(36)}`
+  this.answer = await this.board.addRemarkAsStranger(this.second)
+})
+
+Then('that stranger is asked to wait', function () {
+  assert.equal(this.answer.accepted, false, 'the second write should be held back')
+  assert.equal(
+    this.answer.status,
+    429,
+    `being held back is a 429, was ${this.answer.status}`,
+  )
+})
