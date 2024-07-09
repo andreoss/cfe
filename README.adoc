@@ -5,7 +5,7 @@ moderation, reputation, and abuse defence.
 
 == Layout
 
-- `server/` -- Rust workspace:
+- `server/` -- the service workspace:
   * `domain` -- pure types, invariants, typed IDs
   * `app` -- use cases and repository ports
   * `server` -- HTTP API and per-vendor adapters
@@ -16,10 +16,11 @@ moderation, reputation, and abuse defence.
 == Architecture
 
 Hexagonal: the domain is dependency-free, use cases speak to repository
-ports, and adapters implement those ports per storage vendor. The vendor
-is chosen at startup from the `DATABASE_URL` scheme: SQLite (default),
-PostgreSQL (primary), MySQL. SQL is written per vendor; migrations apply
-on startup.
+ports, and adapters implement those ports per storage vendor. Three
+vendors are implemented -- an embedded file store, which is the default,
+and two database servers -- and the one to use is chosen at startup from
+the scheme of `DATABASE_URL`. SQL is written per vendor; migrations
+apply on startup.
 
 Presentation is a separate service, `front`: server-rendered HTML with
 no scripting at all, reading the API over HTTP (ADR-0001). It holds no
@@ -27,9 +28,9 @@ data and no rules of its own.
 
 == Run
 
-. Leave `DATABASE_URL` unset for a local run on SQLite (`forum.db` in
-  the working directory), or point it at a database -- `sqlite://forum.db`,
-  or a PostgreSQL/MySQL URL.
+. Leave `DATABASE_URL` unset for a local run on the embedded store
+  (`forum.db` in the working directory), or set it to a URL whose scheme
+  names the vendor you want.
 . `cd server && cargo run -p server` -- binds to `BIND_ADDR`
   (default `127.0.0.1:8080`).
 . `cd server && SERVER_URL=http://127.0.0.1:8080 cargo run -p front`
