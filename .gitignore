@@ -5,4 +5,4 @@ node_modules/
 *.log
 scratch/
 forum.db
-doc/Confidential.adoc
+doc/
