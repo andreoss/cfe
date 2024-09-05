@@ -414,12 +414,12 @@ fn a_topic_list_page_carries_no_scripting() {
 
 #[test]
 fn the_theme_picker_offers_every_theme_and_remembers_the_current_one() {
-    let html = theme_picker(Theme::Contrast, "/sections/general", "token-value");
+    let html = theme_picker(Theme::Dark, "/sections/general", "token-value");
     assert!(html.contains("name=\"token\""));
     for theme in Theme::ALL {
         assert!(html.contains(&format!("value=\"{}\"", theme.name())));
     }
-    assert!(html.contains("value=\"contrast\" selected"));
+    assert!(html.contains("value=\"dark\" selected"));
     assert!(html.contains("value=\"/sections/general\""));
     assert!(html.contains("method=\"post\" action=\"/theme\""));
 }

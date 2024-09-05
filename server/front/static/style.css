@@ -8,16 +8,6 @@
   --accent: #dce4ef;
 }
 
-body.theme-classic {
-  --page: #f6f4ec;
-  --text: #222022;
-  --muted: #5b5852;
-  --line: #b9b4a4;
-  --band: #eae5d6;
-  --link: #7a3b12;
-  --accent: #e6dfc9;
-}
-
 body.theme-dark {
   --page: #16181c;
   --text: #e3e5e8;
@@ -26,16 +16,6 @@ body.theme-dark {
   --band: #1e2126;
   --link: #8fb4ee;
   --accent: #232830;
-}
-
-body.theme-contrast {
-  --page: #000000;
-  --text: #ffffff;
-  --muted: #ffffff;
-  --line: #ffffff;
-  --band: #000000;
-  --link: #ffe600;
-  --accent: #000000;
 }
 
 * {

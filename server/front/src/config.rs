@@ -99,6 +99,14 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_theme_falls_back_to_the_default() {
+        for name in ["classic", "contrast"] {
+            let config = Config::from_vars(&vars(&[(THEME, name)]));
+            assert_eq!(config.theme, Theme::Light);
+        }
+    }
+
+    #[test]
     fn a_theme_nobody_knows_falls_back_to_the_default() {
         let config = Config::from_vars(&vars(&[(THEME, "neon")]));
         assert_eq!(config.theme, Theme::Light);

@@ -172,6 +172,7 @@ mod tests {
         let app = App::new(&config()).unwrap();
         assert_eq!(app.theme_for(Some("dark")), Theme::Dark);
         assert_eq!(app.theme_for(Some("neon")), Theme::Light);
+        assert_eq!(app.theme_for(Some("classic")), Theme::Light);
         assert_eq!(app.theme_for(None), Theme::Light);
     }
 

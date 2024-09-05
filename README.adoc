@@ -36,7 +36,7 @@ data and no rules of its own.
 . `cd server && SERVER_URL=http://127.0.0.1:8080 cargo run -p front`
   -- the html-only presentation service, binds to `BIND_ADDR`
   (default `127.0.0.1:8081`). `THEME` picks the default theme:
-  `light`, `classic`, `dark` or `contrast`.
+  `light` or `dark`.
 
 Behaviour knobs (`RATE_LIMIT_*`, `SLOW_MODE_*`, `CHALLENGE_*`,
 `INVITATION_REQUIRED`, ...) are configuration with defaults, settable

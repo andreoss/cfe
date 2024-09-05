@@ -5,7 +5,8 @@ use stub::{Answer, Stub};
 
 const SECTIONS: &str = "[{\"slug\":\"general\",\"title\":\"General Talk\",\"topics_score\":\"anyone\",\"may_post\":true}]";
 
-const THEMES: [&str; 4] = ["classic", "dark", "contrast", "light"];
+const THEMES: [&str; 2] = ["dark", "light"];
+const REMOVED: [&str; 2] = ["classic", "contrast"];
 
 const PAGES: [&str; 7] = [
     "/",
@@ -79,7 +80,7 @@ async fn a_reader_with_no_choice_keeps_the_light_theme() {
 }
 
 #[tokio::test]
-async fn the_stylesheet_carries_the_four_themes_and_they_differ() {
+async fn the_stylesheet_carries_the_two_themes_and_they_differ() {
     let base = front(&stub().await).await;
     let response = http()
         .get(format!("{base}/static/style.css"))
@@ -97,10 +98,14 @@ async fn the_stylesheet_carries_the_four_themes_and_they_differ() {
             .starts_with("text/css")
     );
     let css = response.text().await.unwrap();
-    for theme in ["classic", "dark", "contrast"] {
+    assert!(
+        css.contains("body.theme-dark"),
+        "the stylesheet lacks the dark theme"
+    );
+    for theme in REMOVED {
         assert!(
-            css.contains(&format!("body.theme-{theme}")),
-            "the stylesheet lacks the {theme} theme"
+            !css.contains(&format!("theme-{theme}")),
+            "the stylesheet still carries the {theme} theme"
         );
     }
     let mut pages: Vec<String> = css
@@ -110,7 +115,7 @@ async fn the_stylesheet_carries_the_four_themes_and_they_differ() {
         .collect();
     pages.sort();
     pages.dedup();
-    assert!(pages.len() >= 3, "the themes look alike: {pages:?}");
+    assert!(pages.len() >= 2, "the themes look alike: {pages:?}");
 }
 
 #[tokio::test]
@@ -131,4 +136,28 @@ async fn a_theme_choice_without_the_token_of_the_page_is_refused() {
             .unwrap_or(false)
     });
     assert!(!theme_set, "a refused choice changes the theme");
+}
+
+#[tokio::test]
+async fn a_stored_choice_of_a_removed_theme_renders_the_light_one() {
+    let base = front(&stub().await).await;
+    for theme in REMOVED {
+        let html = http()
+            .get(format!("{base}/sign-in"))
+            .header("cookie", format!("theme={theme}"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(
+            html.contains("class=\"theme-light\""),
+            "{theme} is not light"
+        );
+        assert!(
+            !html.contains(&format!("theme-{theme}")),
+            "{theme} survives"
+        );
+    }
 }

@@ -2,20 +2,16 @@
 pub enum Theme {
     #[default]
     Light,
-    Classic,
     Dark,
-    Contrast,
 }
 
 impl Theme {
-    pub const ALL: [Theme; 4] = [Theme::Light, Theme::Classic, Theme::Dark, Theme::Contrast];
+    pub const ALL: [Theme; 2] = [Theme::Light, Theme::Dark];
 
     pub fn parse(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "light" => Some(Theme::Light),
-            "classic" => Some(Theme::Classic),
             "dark" => Some(Theme::Dark),
-            "contrast" => Some(Theme::Contrast),
             _ => None,
         }
     }
@@ -23,18 +19,14 @@ impl Theme {
     pub fn name(self) -> &'static str {
         match self {
             Theme::Light => "light",
-            Theme::Classic => "classic",
             Theme::Dark => "dark",
-            Theme::Contrast => "contrast",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Theme::Light => "Light",
-            Theme::Classic => "Classic",
             Theme::Dark => "Dark",
-            Theme::Contrast => "High contrast",
         }
     }
 }
@@ -57,6 +49,13 @@ mod tests {
     }
 
     #[test]
+    fn the_removed_themes_are_not_themes() {
+        assert_eq!(Theme::parse("classic"), None);
+        assert_eq!(Theme::parse("contrast"), None);
+        assert_eq!(Theme::ALL.len(), 2);
+    }
+
+    #[test]
     fn an_unknown_name_is_not_a_theme() {
         assert_eq!(Theme::parse("neon"), None);
         assert_eq!(Theme::parse(""), None);
@@ -72,6 +71,5 @@ mod tests {
         for theme in Theme::ALL {
             assert!(!theme.label().is_empty());
         }
-        assert_eq!(Theme::Contrast.label(), "High contrast");
     }
 }
