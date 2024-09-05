@@ -84,7 +84,7 @@ pub(super) async fn subject_pictures(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = format!("/topics/{}/images", client::encode_path(&id));
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
@@ -175,7 +175,7 @@ pub(super) async fn remove_picture(
     Path((id, picture_id)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::pictures_address(&id);
     let held = guarded(&app, &headers, form.token.as_deref(), &address).await?;
     let outcome = app
@@ -208,7 +208,7 @@ pub(super) async fn poll_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::poll_form_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
@@ -243,7 +243,7 @@ pub(super) async fn add_poll(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<PollForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let question = form.question.clone().unwrap_or_default().trim().to_owned();
     let options: Vec<&str> = form
@@ -285,7 +285,7 @@ pub(super) async fn cast_vote(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<VoteForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let Some(option) = form.option.as_deref().map(str::trim) else {
         return Ok(went(&held.guard, &None, &held.address));
@@ -302,7 +302,7 @@ pub(super) async fn react_to_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ReactForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let Some(kind) = kind_of(form.kind.as_deref()) else {
         return Ok(went(&held.guard, &None, &held.address));
@@ -316,7 +316,7 @@ pub(super) async fn clear_subject_reaction(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app.api().clear_topic_reaction(&held.session, &id).await;
     Ok(settled(&held, "The reaction was not taken away", outcome))
@@ -327,7 +327,7 @@ pub(super) async fn react_to_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<ReactForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let Some(kind) = kind_of(form.kind.as_deref()) else {
         return Ok(went(&held.guard, &None, &held.address));
@@ -344,7 +344,7 @@ pub(super) async fn clear_remark_reaction(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -367,17 +367,17 @@ pub(super) async fn held_subject(
     guard: &Guard,
     chrome: &Chrome,
     headers: &HeaderMap,
-) -> Result<client::Subject, Response> {
+) -> Result<client::Subject, Fault> {
     match app.subject(session_of(headers).as_deref(), id).await {
         Ok(Some(subject)) => Ok(subject),
-        Ok(None) => Err(said(
+        Ok(None) => Err(Fault::from(said(
             guard,
             chrome,
             StatusCode::NOT_FOUND,
             "No such subject",
             "This board has no subject at that address.",
-        )),
-        Err(error) => Err(unavailable(guard, chrome, &error)),
+        ))),
+        Err(error) => Err(Fault::from(unavailable(guard, chrome, &error))),
     }
 }
 
@@ -388,14 +388,14 @@ pub(super) async fn held_remark(
     guard: &Guard,
     chrome: &Chrome,
     headers: &HeaderMap,
-) -> Result<Comment, Response> {
+) -> Result<Comment, Fault> {
     let mut number = 1u32;
     loop {
         let session = session_of(headers);
         let remarks = match app.api().comments(topic, number, session.as_deref()).await {
             Ok(remarks) => remarks,
             Err(error) => {
-                return Err(unavailable(guard, chrome, &error));
+                return Err(Fault::from(unavailable(guard, chrome, &error)));
             }
         };
         let known = remarks.items.into_iter().find(|said| said.id == id);
@@ -403,13 +403,13 @@ pub(super) async fn held_remark(
             return Ok(said);
         }
         if !remarks.page.has_next || number >= LAST_PAGE {
-            return Err(said(
+            return Err(Fault::from(said(
                 guard,
                 chrome,
                 StatusCode::NOT_FOUND,
                 "No such remark",
                 "This subject has no such remark.",
-            ));
+            )));
         }
         number += 1;
     }

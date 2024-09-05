@@ -70,7 +70,7 @@ pub(super) async fn follow_tag(
     Path(name): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(
         &app,
         &headers,
@@ -87,7 +87,7 @@ pub(super) async fn unfollow_tag(
     Path(name): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(
         &app,
         &headers,
@@ -111,7 +111,7 @@ pub(super) async fn describe_tag(
     Path(name): Path<String>,
     headers: HeaderMap,
     Form(form): Form<DescribeForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(
         &app,
         &headers,

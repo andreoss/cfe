@@ -67,7 +67,7 @@ pub(super) async fn read_notification(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), "/notifications").await?;
     let outcome = app.api().mark_read(&held.session, &id).await;
     Ok(settled(&held, "The notice was not marked read", outcome))

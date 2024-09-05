@@ -13,7 +13,7 @@ pub(super) async fn subject_edit_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::subject_edit_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
@@ -33,7 +33,7 @@ pub(super) async fn edit_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<SubjectEditForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::subject_edit_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
@@ -74,7 +74,7 @@ pub(super) async fn remark_edit_form(
     State(app): State<App>,
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::remark_edit_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
@@ -95,7 +95,7 @@ pub(super) async fn edit_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<RemarkEditForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::remark_edit_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
@@ -137,7 +137,7 @@ pub(super) async fn subject_removal_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::removal_form_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
@@ -157,7 +157,7 @@ pub(super) async fn remove_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<RemovalForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::removal_form_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
@@ -192,7 +192,7 @@ pub(super) async fn subject_restore_form(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::restore_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
@@ -212,7 +212,7 @@ pub(super) async fn restore_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<RestoreForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::restore_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
@@ -241,7 +241,7 @@ pub(super) async fn remark_removal_form(
     State(app): State<App>,
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::remark_removal_form_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
@@ -262,7 +262,7 @@ pub(super) async fn remove_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<RemovalForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::remark_removal_form_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
@@ -306,7 +306,7 @@ pub(super) async fn remark_restore_form(
     State(app): State<App>,
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::remark_restore_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let Some(_session) = session_of(&headers) else {
@@ -327,7 +327,7 @@ pub(super) async fn restore_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<RestoreForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::remark_restore_address(&id, &remark);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     if !guard.allows(form.token.as_deref()) {
@@ -366,7 +366,7 @@ pub(super) async fn history(
     State(app): State<App>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::history_address(&id);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;
@@ -385,7 +385,7 @@ pub(super) async fn difference(
     State(app): State<App>,
     Path((id, version)): Path<(String, String)>,
     headers: HeaderMap,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let address = html::version_address(&id, &version);
     let (guard, chrome) = opened(&app, &headers, &address).await;
     let subject = held_subject(&app, &id, &guard, &chrome, &headers).await?;

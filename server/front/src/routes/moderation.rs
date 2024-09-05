@@ -37,7 +37,7 @@ async fn moderating(
     username: &str,
     headers: &HeaderMap,
     token: Option<&str>,
-) -> Result<Holding, Response> {
+) -> Result<Holding, Fault> {
     guarded(app, headers, token, &format!("/u/{username}")).await
 }
 
@@ -46,7 +46,7 @@ pub(super) async fn ban_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<BanForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let days = text_of(&form.days).parse::<u32>().ok();
     let outcome = app
@@ -61,7 +61,7 @@ pub(super) async fn lift_the_ban(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().lift_ban(&held.session, &username).await;
     Ok(settled(&held, "Lift a ban", outcome))
@@ -72,7 +72,7 @@ pub(super) async fn warn_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ReasonForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -86,7 +86,7 @@ pub(super) async fn promote_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().promote(&held.session, &username).await;
     Ok(settled(&held, "Promote an account", outcome))
@@ -97,7 +97,7 @@ pub(super) async fn set_standing(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<StandingForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let role = text_of(&form.role);
     let outcome = match role {
@@ -122,7 +122,7 @@ pub(super) async fn ignore_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().ignore(&held.session, &username).await;
     Ok(settled(&held, "Ignore an account", outcome))
@@ -133,7 +133,7 @@ pub(super) async fn stop_ignoring_account(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().stop_ignoring(&held.session, &username).await;
     Ok(settled(&held, "Stop ignoring an account", outcome))
@@ -144,7 +144,7 @@ pub(super) async fn keep_remark(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<RemarkAboutForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -158,7 +158,7 @@ pub(super) async fn take_remark_away(
     Path(username): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = moderating(&app, &username, &headers, form.token.as_deref()).await?;
     let outcome = app.api().clear_remark(&held.session, &username).await;
     Ok(settled(&held, "Take a remark away", outcome))
@@ -246,7 +246,7 @@ pub(super) async fn close_a_report(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::REPORTS_ADDRESS).await?;
     let outcome = app.api().close_report(&held.session, &id).await;
     Ok(settled(&held, "Close a report", outcome))
@@ -257,7 +257,7 @@ pub(super) async fn report_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ReportForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -276,7 +276,7 @@ pub(super) async fn report_a_remark(
     Path((id, remark)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<ReportForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -321,7 +321,7 @@ pub(super) async fn acknowledge_warnings(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), WARNINGS_ADDRESS).await?;
     Ok(match app.api().acknowledge_warnings(&held.session).await {
         Ok(()) => see_other(&held.guard, WARNINGS_ADDRESS),

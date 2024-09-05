@@ -17,14 +17,14 @@ pub(super) async fn guarded(
     headers: &HeaderMap,
     token: Option<&str>,
     address: &str,
-) -> Result<Holding, Response> {
+) -> Result<Holding, Fault> {
     let guard = Guard::new(headers);
     let chrome = chrome_of(&guard, app, headers, address).await;
     if !guard.allows(token) {
-        return Err(expired(&guard, &chrome));
+        return Err(Fault::from(expired(&guard, &chrome)));
     }
     let Some(session) = session_of(headers) else {
-        return Err(sign_in_first(&guard, address));
+        return Err(Fault::from(sign_in_first(&guard, address)));
     };
     Ok(Holding {
         guard,
@@ -39,7 +39,7 @@ pub(super) async fn holding(
     id: &str,
     headers: &HeaderMap,
     token: Option<&str>,
-) -> Result<Holding, Response> {
+) -> Result<Holding, Fault> {
     guarded(app, headers, token, &topic_address(id, 1)).await
 }
 

@@ -27,7 +27,7 @@ pub(super) async fn publish_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app.api().publish(&held.session, &id).await;
     Ok(settled(&held, "The subject was not published", outcome))
@@ -38,7 +38,7 @@ pub(super) async fn pin_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -52,7 +52,7 @@ pub(super) async fn front_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -66,7 +66,7 @@ pub(super) async fn commit_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = match flag_of(&form.on) {
         true => app.api().commit(&held.session, &id).await,
@@ -80,7 +80,7 @@ pub(super) async fn resolve_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<FlagForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let outcome = app
         .api()
@@ -94,7 +94,7 @@ pub(super) async fn score_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ScoreForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let score = form
         .score
@@ -111,7 +111,7 @@ pub(super) async fn move_subject(
     Path(id): Path<String>,
     headers: HeaderMap,
     Form(form): Form<MoveForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = holding(&app, &id, &headers, form.token.as_deref()).await?;
     let group = form.group.clone().unwrap_or_default();
     let outcome = app.api().move_to(&held.session, &id, &group).await;

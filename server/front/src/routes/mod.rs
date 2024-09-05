@@ -20,6 +20,20 @@ use crate::{
     token::{Guard, cookie_of},
 };
 
+pub(super) struct Fault(Box<Response>);
+
+impl From<Response> for Fault {
+    fn from(response: Response) -> Self {
+        Self(Box::new(response))
+    }
+}
+
+impl IntoResponse for Fault {
+    fn into_response(self) -> Response {
+        *self.0
+    }
+}
+
 const STYLESHEET: &str = include_str!("../../static/style.css");
 const LAST_PAGE: u32 = 10_000;
 const SESSION_COOKIE: &str = "session";

@@ -76,7 +76,7 @@ pub(super) async fn make_section(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<SectionForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
@@ -90,7 +90,7 @@ pub(super) async fn rename_section(
     Path(slug): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TitleForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
@@ -104,7 +104,7 @@ pub(super) async fn set_section_score(
     Path(slug): Path<String>,
     headers: HeaderMap,
     Form(form): Form<ScoreForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
@@ -118,7 +118,7 @@ pub(super) async fn make_group(
     Path(section): Path<String>,
     headers: HeaderMap,
     Form(form): Form<GroupForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
@@ -137,7 +137,7 @@ pub(super) async fn rename_group(
     Path((section, group)): Path<(String, String)>,
     headers: HeaderMap,
     Form(form): Form<NameForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     let outcome = app
         .api()
@@ -150,7 +150,7 @@ pub(super) async fn run_maintenance(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(&app, &headers, form.token.as_deref(), html::ADMIN_ADDRESS).await?;
     Ok(match app.api().run_maintenance(&held.session).await {
         Ok(report) => said(
@@ -199,7 +199,7 @@ pub(super) async fn issue_invitation(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(
         &app,
         &headers,
@@ -248,7 +248,7 @@ pub(super) async fn put_up_block(
     State(app): State<App>,
     headers: HeaderMap,
     Form(form): Form<BlockForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(
         &app,
         &headers,
@@ -274,7 +274,7 @@ pub(super) async fn lift_block(
     Path(addr): Path<String>,
     headers: HeaderMap,
     Form(form): Form<TokenForm>,
-) -> Result<Response, Response> {
+) -> Result<Response, Fault> {
     let held = guarded(
         &app,
         &headers,
