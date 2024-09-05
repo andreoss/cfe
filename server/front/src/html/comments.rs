@@ -36,16 +36,13 @@ pub(super) fn subject_marks(subject: &Subject) -> String {
     if marks.is_empty() {
         return String::new();
     }
-    format!(
-        " <span class=\"marks\">({})</span>",
-        escape(&marks.join(", "))
-    )
+    mark_spans(&marks)
 }
 
 pub(super) fn comment_list(comments: &[Comment], view: &SubjectView) -> String {
     let branches = client::thread(comments);
     if branches.is_empty() {
-        return "<p>No remarks here yet.</p>\n".to_owned();
+        return "<p class=\"none\">No remarks here yet.</p>\n".to_owned();
     }
     let mut out = String::from("<ol class=\"remarks\">\n");
     let mut before: Option<usize> = None;
@@ -136,7 +133,7 @@ fn remark_actions(comment: &Comment, holding: bool) -> String {
         );
     }
     format!(
-        "<p class=\"actions\"><a href=\"{edit}\">Change</a> | <a href=\"{remove}\">Remove</a></p>\n",
+        "<p class=\"actions\"><a href=\"{edit}\">Change</a> <a href=\"{remove}\">Remove</a></p>\n",
         edit = escape(&remark_edit_address(&comment.topic_id, &comment.id)),
         remove = escape(&remark_removal_form_address(&comment.topic_id, &comment.id)),
     )
@@ -204,7 +201,7 @@ fn comment_marks(comment: &Comment) -> String {
     if !comment.edited {
         return String::new();
     }
-    " <span class=\"marks\">(edited)</span>".to_owned()
+    mark_spans(&["edited".to_owned()])
 }
 
 pub(super) fn shown_date(raw: &str) -> String {

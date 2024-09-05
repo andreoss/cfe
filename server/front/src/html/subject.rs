@@ -16,8 +16,8 @@ pub fn subject_page(subject: &Subject, comments: &Paged<Comment>, view: &Subject
             "{poll}",
             "{reactions}",
             "{report}",
-            "<p class=\"links\"><a href=\"{history}\">What changed</a> | ",
-            "<a href=\"{gallery}\">Pictures</a> | ",
+            "<p class=\"links\"><a href=\"{history}\">What changed</a> ",
+            "<a href=\"{gallery}\">Pictures</a> ",
             "<a href=\"/sections/{section}\">Back to the section</a></p>\n",
             "</article>\n",
             "<h3>{count}</h3>\n",
@@ -485,7 +485,7 @@ fn subject_actions(subject: &Subject, view: &SubjectView) -> String {
         escape(&reply_address(&subject.id))
     )];
     if !view.holding {
-        return format!("<p class=\"actions\">{}</p>\n", links.join(" | "));
+        return format!("<p class=\"actions\">{}</p>\n", links.join(" "));
     }
     links.push(format!(
         "<a href=\"{}\">Change</a>",
@@ -501,5 +501,5 @@ fn subject_actions(subject: &Subject, view: &SubjectView) -> String {
             escape(&removal_form_address(&subject.id))
         ),
     });
-    format!("<p class=\"actions\">{}</p>\n", links.join(" | "))
+    format!("<p class=\"actions\">{}</p>\n", links.join(" "))
 }

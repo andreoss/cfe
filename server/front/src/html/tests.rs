@@ -554,7 +554,7 @@ fn one_remark_is_counted_in_the_singular() {
 #[test]
 fn a_subject_with_no_remarks_says_so() {
     let html = subject_page(&subject("First", "body"), &remarks(vec![], 0), &held());
-    assert!(html.contains("No remarks here yet."));
+    assert!(html.contains("<p class=\"none\">No remarks here yet.</p>"));
     assert!(html.contains("<h3>0 remarks</h3>"));
 }
 
@@ -564,7 +564,7 @@ fn what_a_subject_and_a_remark_are_carries_as_a_mark() {
     pinned.sticky = true;
     pinned.edited = true;
     let html = subject_page(&pinned, &remarks(vec![], 0), &held());
-    assert!(html.contains("(pinned, edited)"));
+    assert!(html.contains("<span class=\"mark\">pinned</span> <span class=\"mark\">edited</span>"));
     let mut edited = remark("1", "bob", "x");
     edited.edited = true;
     assert!(
@@ -573,7 +573,7 @@ fn what_a_subject_and_a_remark_are_carries_as_a_mark() {
             &remarks(vec![edited], 1),
             &held()
         )
-        .contains("(edited)")
+        .contains("<span class=\"mark\">edited</span>")
     );
 }
 
@@ -1056,4 +1056,26 @@ fn each_tag_of_a_topic_is_a_link_of_its_own() {
 #[test]
 fn no_sections_is_said_in_the_muted_voice() {
     assert!(section_list(&[]).contains("<p class=\"none\">No sections yet.</p>"));
+}
+
+#[test]
+fn the_links_under_a_subject_are_separate_links_with_no_bars_between() {
+    let html = subject_page(&subject("First", "body"), &remarks(vec![], 0), &held());
+    let start = html.find("<p class=\"links\">").expect("no links");
+    let end = start + html[start..].find("</p>").unwrap();
+    assert!(!html[start..end].contains('|'));
+    assert!(html[start..end].matches("<a ").count() >= 3);
+}
+
+#[test]
+fn the_actions_of_a_subject_and_a_remark_are_separate_links_with_no_bars() {
+    let html = subject_page(
+        &subject("First", "body"),
+        &remarks(vec![remark("1", "bob", "x")], 1),
+        &held(),
+    );
+    for part in html.split("<p class=\"actions\">").skip(1) {
+        let line = part.split("</p>").next().unwrap();
+        assert!(!line.contains('|'), "a bar between actions: {line}");
+    }
 }

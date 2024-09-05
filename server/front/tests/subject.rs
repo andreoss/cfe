@@ -60,7 +60,10 @@ async fn a_subject_page_shows_the_remark_and_the_remarks_under_it() {
     assert!(page.contains(">bob<"));
     assert!(page.contains("First reply"));
     assert!(page.contains(">carol<"));
-    assert!(page.contains("(resolved, edited)"), "no marks: {page}");
+    assert!(
+        page.contains("<span class=\"mark\">resolved</span> <span class=\"mark\">edited</span>"),
+        "no marks: {page}"
+    );
     assert!(page.contains("Removed: off topic"));
 }
 

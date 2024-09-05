@@ -181,11 +181,19 @@ pub(super) fn marks(topic: &Topic) -> String {
     if marks.is_empty() {
         return String::new();
     }
-    let words: Vec<String> = marks
+    let words: Vec<String> = marks.iter().map(|word| word.to_string()).collect();
+    mark_spans(&words)
+}
+
+pub(super) fn mark_spans(words: &[String]) -> String {
+    if words.is_empty() {
+        return String::new();
+    }
+    let spans: Vec<String> = words
         .iter()
         .map(|word| format!("<span class=\"mark\">{}</span>", escape(word)))
         .collect();
-    format!(" <span class=\"marks\">{}</span>", words.join(" "))
+    format!(" <span class=\"marks\">{}</span>", spans.join(" "))
 }
 
 pub(super) fn tag_links(tags: &[String]) -> String {
