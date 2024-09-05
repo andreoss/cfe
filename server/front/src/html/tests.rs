@@ -1106,3 +1106,17 @@ fn the_writing_forms_keep_their_token_labels_and_one_submit() {
         }
     }
 }
+
+#[test]
+fn the_other_way_in_is_a_link_of_its_own() {
+    let register = register_page(&chrome(Theme::Light), None);
+    assert!(register.contains("<p class=\"links\"><a href=\"/sign-in\">"));
+    let sign_in = sign_in_page(&chrome(Theme::Light), None);
+    assert!(sign_in.contains("<p class=\"links\"><a href=\"/register\">"));
+}
+
+#[test]
+fn the_invitation_field_says_when_it_is_wanted() {
+    let register = register_page(&chrome(Theme::Light), None);
+    assert!(register.contains("<span class=\"hint\">Only if you were given one</span>"));
+}

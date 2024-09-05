@@ -14,10 +14,11 @@ pub fn register_page(chrome: &Chrome, problem: Option<&str>) -> String {
             "<p><label for=\"password\">Password</label>\n",
             "<input id=\"password\" name=\"password\" type=\"password\" required autocomplete=\"new-password\"></p>\n",
             "<p><label for=\"invitation\">Invitation</label>\n",
-            "<input id=\"invitation\" name=\"invitation\" type=\"text\" autocomplete=\"off\"></p>\n",
+            "<input id=\"invitation\" name=\"invitation\" type=\"text\" autocomplete=\"off\"> ",
+            "<span class=\"hint\">Only if you were given one</span></p>\n",
             "<p><button type=\"submit\">Register</button></p>\n",
             "</form>\n",
-            "<p><a href=\"/sign-in\">I already have an account</a></p>\n"
+            "<p class=\"links\"><a href=\"/sign-in\">I already have an account</a></p>\n"
         ),
         problem = problem_paragraph(problem),
         token = escape(&chrome.token),
@@ -38,7 +39,7 @@ pub fn sign_in_page(chrome: &Chrome, problem: Option<&str>) -> String {
             "<input id=\"password\" name=\"password\" type=\"password\" required autocomplete=\"current-password\"></p>\n",
             "<p><button type=\"submit\">Sign in</button></p>\n",
             "</form>\n",
-            "<p><a href=\"/register\">I have no account yet</a></p>\n"
+            "<p class=\"links\"><a href=\"/register\">I have no account yet</a></p>\n"
         ),
         problem = problem_paragraph(problem),
         token = escape(&chrome.token),
