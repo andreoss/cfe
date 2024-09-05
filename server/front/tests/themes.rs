@@ -38,6 +38,14 @@ async fn a_chosen_theme_is_on_the_html_and_the_body_of_every_page() {
                 .text()
                 .await
                 .unwrap();
+            assert!(
+                front::html::scripting_free(&page),
+                "{path} in {theme} carries scripting"
+            );
+            assert!(
+                !page.contains("<style") && !page.contains(" style=\""),
+                "{path} in {theme} carries inline style"
+            );
             let html = page
                 .lines()
                 .find(|line| line.starts_with("<html"))
