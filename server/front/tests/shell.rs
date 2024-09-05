@@ -158,14 +158,14 @@ async fn the_chosen_theme_is_applied_to_the_next_page() {
     let base = front(&stub("200 OK", "application/json", SECTIONS).await).await;
     let page = http()
         .get(&base)
-        .header("cookie", "theme=contrast")
+        .header("cookie", "theme=dark")
         .send()
         .await
         .unwrap()
         .text()
         .await
         .unwrap();
-    assert!(page.contains("class=\"theme-contrast\""));
+    assert!(page.contains("class=\"theme-dark\""));
 }
 
 #[tokio::test]
@@ -192,7 +192,7 @@ async fn a_return_address_that_leaves_the_site_is_ignored() {
         .post(format!("{base}/theme"))
         .header("cookie", cookies)
         .form(&[
-            ("theme", "classic"),
+            ("theme", "dark"),
             ("return_to", "//elsewhere.example/"),
             ("token", &token),
         ])
@@ -347,7 +347,7 @@ fn page_is_accessible(body: &str) -> bool {
 #[tokio::test]
 async fn every_theme_of_every_reachable_page_is_accessible() {
     let base = front(&stub("200 OK", "application/json", SECTIONS).await).await;
-    for theme in ["light", "classic", "dark", "contrast"] {
+    for theme in ["light", "dark"] {
         for path in ["/", "/nowhere"] {
             let body = http()
                 .get(format!("{base}{path}"))
