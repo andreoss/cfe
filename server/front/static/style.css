@@ -114,8 +114,15 @@ button {
   text-decoration: none;
 }
 
-.theme-picker {
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--gap-s) var(--gap-l);
   margin-left: auto;
+}
+
+.theme-picker {
   display: flex;
   align-items: center;
   gap: var(--gap-s);
@@ -237,8 +244,20 @@ li.remark {
 
 .ways {
   display: flex;
-  gap: var(--gap-l);
+  flex-wrap: wrap;
+  gap: var(--gap-s) var(--gap-l);
   font-size: var(--small);
+}
+
+.notice {
+  max-width: 34rem;
+  padding: var(--gap) var(--gap-l);
+  background: var(--band);
+  border-radius: var(--radius);
+}
+
+.notice h2 {
+  margin-top: 0;
 }
 
 .account {
@@ -317,7 +336,7 @@ li.remark {
     padding-right: var(--gap);
   }
 
-  .theme-picker {
+  .tools {
     margin-left: 0;
   }
 

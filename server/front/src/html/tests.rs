@@ -987,3 +987,40 @@ fn a_reports_page_carries_no_scripting() {
     );
     assert!(scripting_free(&page), "not scripting free: {page}");
 }
+
+#[test]
+fn the_masthead_groups_the_account_and_the_picker_in_one_toolbar() {
+    let page = page(&chrome(Theme::Light), "Title", "<p>x</p>");
+    let start = page.find("<div class=\"tools\">").expect("no toolbar");
+    let end = start
+        + page[start..]
+            .find("</div>\n</header>")
+            .expect("toolbar unclosed");
+    let tools = &page[start..end];
+    assert!(tools.contains("class=\"account\""));
+    assert!(tools.contains("class=\"theme-picker\""));
+    assert!(!page[..start].contains("class=\"account\""));
+}
+
+#[test]
+fn a_page_has_one_first_level_heading_and_one_navigation() {
+    let page = page(&chrome(Theme::Dark), "Title", "<h2>Body</h2>");
+    assert_eq!(page.matches("<h1>").count(), 1);
+    assert_eq!(page.matches("<nav").count(), 1);
+    assert_eq!(page.matches("<main").count(), 1);
+}
+
+#[test]
+fn a_message_is_a_notice_with_a_way_back() {
+    let html = message(&chrome(Theme::Light), "Gone", "It is gone");
+    assert!(html.contains("<div class=\"notice\">"));
+    assert!(html.contains("<h2>Gone</h2>"));
+    assert!(html.contains("href=\"/\""));
+}
+
+#[test]
+fn every_field_is_a_label_tied_to_its_control() {
+    let html = field("email", "Email", "email", "email", "a@b.example");
+    assert!(html.contains("<label for=\"email\">"));
+    assert!(html.contains("id=\"email\" name=\"email\""));
+}
