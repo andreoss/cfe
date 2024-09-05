@@ -180,8 +180,63 @@ code {
 }
 
 .marks {
-  color: var(--muted);
   font-weight: normal;
+}
+
+.mark,
+.tag {
+  display: inline-block;
+  padding: 0 var(--gap-s);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--small);
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.mark {
+  color: var(--muted);
+}
+
+.topics th[scope="row"],
+.sections th[scope="row"] {
+  font-weight: normal;
+  width: 55%;
+}
+
+.topics td,
+.sections td {
+  font-size: var(--small);
+}
+
+.feed,
+.back {
+  margin-top: var(--gap);
+  font-size: var(--small);
+}
+
+.follow,
+.describe {
+  margin: 0 0 var(--gap);
+}
+
+.describe p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s) var(--gap);
+  align-items: baseline;
+  margin: 0 0 var(--gap-s);
+}
+
+.describe label {
+  width: 9rem;
+  color: var(--muted);
+}
+
+.tag-words,
+.tag-means,
+.empty {
+  color: var(--muted);
 }
 
 .none {

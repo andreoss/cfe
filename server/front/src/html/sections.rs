@@ -2,7 +2,7 @@ use super::*;
 
 pub fn section_list(sections: &[Section]) -> String {
     if sections.is_empty() {
-        return "<p>No sections yet.</p>\n".to_owned();
+        return "<p class=\"none\">No sections yet.</p>\n".to_owned();
     }
     let mut out = String::from(
         "<table class=\"sections\">\n<caption>Sections</caption>\n<thead>\n<tr><th scope=\"col\">Section</th><th scope=\"col\">Address</th><th scope=\"col\">May post</th></tr>\n</thead>\n<tbody>\n",
@@ -181,10 +181,11 @@ pub(super) fn marks(topic: &Topic) -> String {
     if marks.is_empty() {
         return String::new();
     }
-    format!(
-        " <span class=\"marks\">({})</span>",
-        escape(&marks.join(", "))
-    )
+    let words: Vec<String> = marks
+        .iter()
+        .map(|word| format!("<span class=\"mark\">{}</span>", escape(word)))
+        .collect();
+    format!(" <span class=\"marks\">{}</span>", words.join(" "))
 }
 
 pub(super) fn tag_links(tags: &[String]) -> String {
@@ -194,13 +195,13 @@ pub(super) fn tag_links(tags: &[String]) -> String {
     tags.iter()
         .map(|tag| {
             format!(
-                "<a href=\"/tags/{tag}\">{shown}</a>",
+                "<a class=\"tag\" href=\"/tags/{tag}\">{shown}</a>",
                 tag = escape(tag),
                 shown = escape(tag),
             )
         })
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(" ")
 }
 
 pub fn pager(address: &str, page: &PageInfo) -> String {

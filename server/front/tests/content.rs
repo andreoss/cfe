@@ -43,8 +43,8 @@ async fn a_section_page_lists_the_subjects_the_board_answers_with() {
     assert!(page.contains(">alice<"));
     assert!(page.contains(">2024-06-07 10:11<"));
     assert!(page.contains("href=\"/tags/rust\""));
-    assert!(page.contains("(pinned)"));
-    assert!(page.contains("(resolved)"));
+    assert!(page.contains(">pinned<"));
+    assert!(page.contains(">resolved<"));
     assert!(page.contains("<caption>30 subjects</caption>"));
 }
 

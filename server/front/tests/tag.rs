@@ -125,7 +125,7 @@ async fn a_tag_page_carries_the_tag_the_words_about_it_and_its_subjects() {
     assert!(page.contains(">alice<"), "{page}");
     assert!(page.contains("<time datetime=\"2024-06-07T10:11:12Z\">2024-06-07 10:11</time>"));
     assert!(
-        page.contains("<a href=\"/tags/adapters\">adapters</a>"),
+        page.contains("<a class=\"tag\" href=\"/tags/adapters\">adapters</a>"),
         "{page}"
     );
 }

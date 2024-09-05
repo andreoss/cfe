@@ -263,7 +263,10 @@ fn a_section_list_offers_every_section_by_name() {
 
 #[test]
 fn a_section_list_with_nothing_in_it_says_so() {
-    assert_eq!(section_list(&[]), "<p>No sections yet.</p>\n");
+    assert_eq!(
+        section_list(&[]),
+        "<p class=\"none\">No sections yet.</p>\n"
+    );
 }
 
 #[test]
@@ -343,7 +346,9 @@ fn what_a_subject_is_carries_as_a_mark() {
         &section("general", "General", true),
         &paged(vec![pinned], 1),
     );
-    assert!(html.contains("(pinned, resolved)"));
+    assert!(
+        html.contains("<span class=\"mark\">pinned</span> <span class=\"mark\">resolved</span>")
+    );
     let plain = topic_list(
         &section("general", "General", true),
         &paged(vec![topic("2", "Plain")], 1),
@@ -1023,4 +1028,32 @@ fn every_field_is_a_label_tied_to_its_control() {
     let html = field("email", "Email", "email", "email", "a@b.example");
     assert!(html.contains("<label for=\"email\">"));
     assert!(html.contains("id=\"email\" name=\"email\""));
+}
+
+#[test]
+fn each_mark_of_a_topic_is_its_own_word() {
+    let mut flagged = topic("1", "First");
+    flagged.sticky = true;
+    flagged.resolved = true;
+    let rows = topic_rows(&[flagged]);
+    assert!(rows.contains("<span class=\"mark\">pinned</span>"));
+    assert!(rows.contains("<span class=\"mark\">resolved</span>"));
+    assert!(!rows.contains("(pinned"));
+    let plain = topic_rows(&[topic("2", "Second")]);
+    assert!(!plain.contains("class=\"mark"));
+}
+
+#[test]
+fn each_tag_of_a_topic_is_a_link_of_its_own() {
+    let mut tagged = topic("1", "First");
+    tagged.tags = vec!["rust".to_owned(), "web".to_owned()];
+    let rows = topic_rows(&[tagged]);
+    assert!(rows.contains("<a class=\"tag\" href=\"/tags/rust\">rust</a>"));
+    assert!(rows.contains("<a class=\"tag\" href=\"/tags/web\">web</a>"));
+    assert!(!rows.contains("</a>, <a"));
+}
+
+#[test]
+fn no_sections_is_said_in_the_muted_voice() {
+    assert!(section_list(&[]).contains("<p class=\"none\">No sections yet.</p>"));
 }
