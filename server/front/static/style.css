@@ -356,7 +356,7 @@ li.remark {
 .search-form label,
 .subject-form label,
 .remark-form label,
-  .removal-form label,
+.removal-form label,
 .restore-form label,
 .picture-form label,
 .bio-form label {
@@ -400,6 +400,30 @@ li.remark {
 
 .hits li {
   margin: 0 0 var(--gap);
+}
+
+.hint {
+  color: var(--muted);
+  font-size: var(--small);
+}
+
+.subject-form textarea,
+.remark-form textarea {
+  flex: 1 1 100%;
+}
+
+.account-form button,
+.subject-form button,
+.remark-form button,
+.search-form button,
+.picture-form button,
+.bio-form button,
+.removal-form button,
+.restore-form button {
+  background: var(--link);
+  border-color: var(--link);
+  color: var(--page);
+  font-weight: bold;
 }
 
 .actions,

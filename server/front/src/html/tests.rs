@@ -1079,3 +1079,30 @@ fn the_actions_of_a_subject_and_a_remark_are_separate_links_with_no_bars() {
         assert!(!line.contains('|'), "a bar between actions: {line}");
     }
 }
+
+#[test]
+fn the_subject_forms_say_how_tags_are_written() {
+    let section = section("general", "General", true);
+    let write = subject_form_page(&section, &chrome(Theme::Light), None);
+    assert!(write.contains("<span class=\"hint\">Separated by commas</span>"));
+    let change = subject_edit_page(&subject("First", "body"), &chrome(Theme::Light), None);
+    assert!(change.contains("<span class=\"hint\">Separated by commas</span>"));
+}
+
+#[test]
+fn the_writing_forms_keep_their_token_labels_and_one_submit() {
+    let section = section("general", "General", true);
+    let pages = [
+        subject_form_page(&section, &chrome(Theme::Light), Some("Too short")),
+        remark_form_page(&subject("First", "body"), None, &chrome(Theme::Light), None),
+        subject_edit_page(&subject("First", "body"), &chrome(Theme::Light), None),
+    ];
+    for page in pages {
+        assert!(page.contains("name=\"token\" value=\"token-value\""));
+        assert_eq!(page.matches("type=\"submit\"").count(), 1);
+        for control in page.split("<textarea id=\"").skip(1) {
+            let id = control.split('"').next().unwrap();
+            assert!(page.contains(&format!("<label for=\"{id}\">")));
+        }
+    }
+}
