@@ -193,3 +193,15 @@ fn every_class_a_page_emits_is_styled_or_a_named_hook() {
         .collect();
     assert!(unstyled.is_empty(), "classes with no style: {unstyled:?}");
 }
+
+#[test]
+fn controls_keep_the_base_size_on_a_narrow_screen() {
+    let narrow = &CSS[CSS.find("@media").unwrap()..];
+    let rule = narrow
+        .split('}')
+        .find(|rule| rule.contains("select"))
+        .expect("no rule for controls on a narrow screen");
+    assert!(rule.contains("input"));
+    assert!(rule.contains("textarea"));
+    assert!(rule.contains("font-size: var(--base)"));
+}

@@ -172,6 +172,7 @@ code {
 .skip a {
   position: absolute;
   left: -9999px;
+  background: var(--page);
 }
 
 .skip a:focus {
@@ -621,6 +622,12 @@ blockquote.answer p {
 }
 
 @media (max-width: 40rem) {
+  input,
+  select,
+  textarea {
+    font-size: var(--base);
+  }
+
   .masthead,
   main {
     padding-left: var(--gap);
