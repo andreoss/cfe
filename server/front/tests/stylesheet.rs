@@ -142,3 +142,54 @@ fn the_type_and_space_scales_are_variables() {
         assert!(line.contains("var(--"), "a size is not a token: {line}");
     }
 }
+
+fn emitted_classes() -> std::collections::BTreeSet<String> {
+    let dir = format!("{}/src/html", env!("CARGO_MANIFEST_DIR"));
+    let mut found = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.file_name().unwrap() == "tests.rs" || path.extension().unwrap() != "rs" {
+            continue;
+        }
+        let source = std::fs::read_to_string(path).unwrap();
+        for part in source.split("class=\\\"").skip(1) {
+            let value = part.split("\\\"").next().unwrap();
+            for name in value.split_whitespace() {
+                if !name.contains('{') && !name.contains('}') {
+                    found.insert(name.to_owned());
+                }
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn every_class_a_page_emits_is_styled_or_a_named_hook() {
+    const HOOKS: [&str; 18] = [
+        "theme-light",
+        "theme-dark",
+        "hit-topic",
+        "hit-comment",
+        "kinds",
+        "orders",
+        "what",
+        "actor",
+        "code",
+        "when",
+        "target",
+        "reason",
+        "online",
+        "mention",
+        "change",
+        "changes",
+        "versions",
+        "picture",
+    ];
+    let unstyled: Vec<String> = emitted_classes()
+        .into_iter()
+        .filter(|name| !HOOKS.contains(&name.as_str()))
+        .filter(|name| !CSS.contains(&format!(".{name}")))
+        .collect();
+    assert!(unstyled.is_empty(), "classes with no style: {unstyled:?}");
+}

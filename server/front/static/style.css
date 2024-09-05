@@ -455,6 +455,84 @@ ul.followed li {
   margin-right: var(--gap);
 }
 
+.admin,
+.moderation,
+.panel,
+.acknowledge,
+.mark-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--gap-s) var(--gap);
+  margin: 0 0 var(--gap-l);
+}
+
+.admin label,
+.moderation label,
+.panel label {
+  color: var(--muted);
+}
+
+.mark-read {
+  margin: 0;
+}
+
+.admin-section {
+  margin: 0 0 var(--gap-l);
+}
+
+.admin-group,
+.addr,
+.ban,
+.ignore {
+  margin: 0 0 var(--gap-s);
+}
+
+.ban,
+.ignore {
+  color: var(--muted);
+}
+
+ol.invitations,
+ol.blocks,
+ol.reports,
+ol.warnings,
+ul.options {
+  margin: 0 0 var(--gap-l);
+  padding: 0;
+  list-style: none;
+}
+
+li.invitation,
+li.block,
+li.report,
+li.warning {
+  padding: var(--gap-s) 0 var(--gap-s) var(--gap);
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+}
+
+li.invitation p,
+li.block p,
+li.report p,
+li.warning p {
+  margin: 0 0 var(--gap-s);
+}
+
+.when {
+  color: var(--muted);
+  font-size: var(--small);
+}
+
+ul.options li {
+  margin: 0 0 var(--gap-s);
+}
+
+table.archive th[scope="row"] {
+  font-weight: normal;
+  width: 12rem;
+}
+
 .hint {
   color: var(--muted);
   font-size: var(--small);
