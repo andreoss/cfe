@@ -59,15 +59,20 @@ fn notice_count(total: u64) -> String {
     }
 }
 
-fn notice_item(notice: &Notification, chrome: &Chrome) -> String {
+pub(super) fn notice_item(notice: &Notification, chrome: &Chrome) -> String {
     let mut out = format!(
         concat!(
             "<li class=\"notice {state}\">\n",
-            "<p class=\"what\"><span class=\"actor\">{actor}</span> {did} in ",
+            "<p class=\"what\">{new}<span class=\"actor\">{actor}</span> {did} in ",
             "<a href=\"/topics/{topic}\">{title}</a></p>\n",
             "<time datetime=\"{stamp}\">{shown}</time>\n",
         ),
         state = if notice.read { "read" } else { "unread" },
+        new = if notice.read {
+            ""
+        } else {
+            "<span class=\"mark\">new</span> "
+        },
         actor = escape(&notice.actor_username),
         did = escape(&notice_words(&notice.kind)),
         topic = escape(&notice.topic_id),

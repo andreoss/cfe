@@ -1120,3 +1120,26 @@ fn the_invitation_field_says_when_it_is_wanted() {
     let register = register_page(&chrome(Theme::Light), None);
     assert!(register.contains("<span class=\"hint\">Only if you were given one</span>"));
 }
+
+fn notification(read: bool) -> Notification {
+    Notification {
+        id: "n1".to_owned(),
+        topic_id: "t1".to_owned(),
+        topic_title: "First".to_owned(),
+        comment_id: "c1".to_owned(),
+        actor_username: "bob".to_owned(),
+        created_at: "2024-06-07T10:11:12Z".to_owned(),
+        read,
+        kind: "reply".to_owned(),
+    }
+}
+
+#[test]
+fn an_unread_notification_says_so_in_words() {
+    let unread = notice_item(&notification(false), &chrome(Theme::Light));
+    assert!(unread.contains("<span class=\"mark\">new</span>"));
+    assert!(unread.contains("Mark read"));
+    let read = notice_item(&notification(true), &chrome(Theme::Light));
+    assert!(!read.contains("class=\"mark\""));
+    assert!(!read.contains("Mark read"));
+}
