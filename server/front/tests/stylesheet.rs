@@ -125,6 +125,7 @@ fn text_reads_at_four_and_a_half_to_one_in_both_themes() {
             ("page", "link"),
             ("alert", "band"),
             ("alert", "accent"),
+            ("muted", "accent"),
         ] {
             let found = ratio(&set[ink], &set[ground]);
             assert!(found >= 4.5, "{selector}: {ink} on {ground} is {found:.2}");
@@ -149,8 +150,14 @@ fn the_type_and_space_scales_are_variables() {
 fn emitted_classes() -> std::collections::BTreeSet<String> {
     let dir = format!("{}/src/html", env!("CARGO_MANIFEST_DIR"));
     let mut found = std::collections::BTreeSet::new();
+    let mut paths = vec![std::path::PathBuf::from(format!(
+        "{}/src/markup.rs",
+        env!("CARGO_MANIFEST_DIR")
+    ))];
     for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
+        paths.push(entry.unwrap().path());
+    }
+    for path in paths {
         if path.file_name().unwrap() == "tests.rs" || path.extension().unwrap() != "rs" {
             continue;
         }

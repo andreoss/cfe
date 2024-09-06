@@ -594,6 +594,10 @@ ul.changes {
   margin: 0;
 }
 
+.mention {
+  font-weight: bold;
+}
+
 .hint {
   color: var(--muted);
   font-size: var(--small);
