@@ -23,7 +23,7 @@ the scheme of `DATABASE_URL`. SQL is written per vendor; migrations
 apply on startup.
 
 Presentation is a separate service, `front`: server-rendered HTML with
-no scripting at all, reading the API over HTTP (ADR-0001). It holds no
+no scripting at all, reading the API over HTTP. It holds no
 data and no rules of its own.
 
 == Run
