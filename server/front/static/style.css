@@ -534,6 +534,54 @@ table.archive th[scope="row"] {
   width: 12rem;
 }
 
+ol.versions {
+  margin: 0 0 var(--gap-l);
+  padding-left: var(--gap-l);
+}
+
+ul.changes {
+  margin: 0 0 var(--gap-l);
+  padding: 0;
+  list-style: none;
+}
+
+.change {
+  margin: 0 0 var(--gap-s);
+  overflow-wrap: anywhere;
+}
+
+.hit {
+  overflow-wrap: anywhere;
+}
+
+.kinds,
+.orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-s) var(--gap);
+}
+
+.picture {
+  margin: 0 0 var(--gap);
+}
+
+.code code {
+  font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  color: var(--text);
+}
+
+.target {
+  font-weight: bold;
+}
+
+.reason {
+  color: var(--text);
+}
+
+.what {
+  margin: 0;
+}
+
 .hint {
   color: var(--muted);
   font-size: var(--small);

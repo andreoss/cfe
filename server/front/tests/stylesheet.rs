@@ -166,30 +166,12 @@ fn emitted_classes() -> std::collections::BTreeSet<String> {
 
 #[test]
 fn every_class_a_page_emits_is_styled_or_a_named_hook() {
-    const HOOKS: [&str; 18] = [
-        "theme-light",
-        "theme-dark",
-        "hit-topic",
-        "hit-comment",
-        "kinds",
-        "orders",
-        "what",
-        "actor",
-        "code",
-        "when",
-        "target",
-        "reason",
-        "online",
-        "mention",
-        "change",
-        "changes",
-        "versions",
-        "picture",
-    ];
+    const HOOKS: [&str; 4] = ["theme-light", "hit-topic", "hit-comment", "actor"];
+    let styled = styled_classes();
     let unstyled: Vec<String> = emitted_classes()
         .into_iter()
         .filter(|name| !HOOKS.contains(&name.as_str()))
-        .filter(|name| !CSS.contains(&format!(".{name}")))
+        .filter(|name| !styled.contains(name))
         .collect();
     assert!(unstyled.is_empty(), "classes with no style: {unstyled:?}");
 }
@@ -204,4 +186,27 @@ fn controls_keep_the_base_size_on_a_narrow_screen() {
     assert!(rule.contains("input"));
     assert!(rule.contains("textarea"));
     assert!(rule.contains("font-size: var(--base)"));
+}
+
+fn styled_classes() -> std::collections::BTreeSet<String> {
+    let mut found = std::collections::BTreeSet::new();
+    for part in CSS.split('.').skip(1) {
+        let name: String = part
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+            .collect();
+        if !name.is_empty() && !name.chars().next().unwrap().is_ascii_digit() {
+            found.insert(name);
+        }
+    }
+    found
+}
+
+#[test]
+fn a_class_counts_as_styled_only_by_its_whole_name() {
+    let styled = styled_classes();
+    assert!(styled.contains("tags"));
+    assert!(styled.contains("tag"));
+    assert!(!styled.contains("tag-"));
+    assert!(!styled.contains("5rem"));
 }
