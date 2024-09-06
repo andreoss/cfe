@@ -143,7 +143,7 @@ pub fn search_page(criteria: &Criteria, hits: Option<&[Hit]>) -> String {
     out
 }
 
-fn narrowing(criteria: &Criteria) -> String {
+pub(super) fn narrowing(criteria: &Criteria) -> String {
     let mut kinds = String::from("<p class=\"kinds\">Narrow to:");
     for scope in Scope::ALL {
         kinds.push_str(&choice(
@@ -167,10 +167,15 @@ fn narrowing(criteria: &Criteria) -> String {
 
 fn choice(address: &str, words: &str, current: bool) -> String {
     format!(
-        " <a href=\"{address}\"{mark}>{words}</a>",
+        " <a href=\"{address}\"{mark}>{words}</a>{said}",
         address = escape(address),
         mark = if current {
             " class=\"current\" aria-current=\"true\""
+        } else {
+            ""
+        },
+        said = if current {
+            " <span class=\"mark\">current</span>"
         } else {
             ""
         },

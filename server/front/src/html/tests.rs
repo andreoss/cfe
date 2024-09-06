@@ -1143,3 +1143,60 @@ fn an_unread_notification_says_so_in_words() {
     assert!(!read.contains("class=\"mark\""));
     assert!(!read.contains("Mark read"));
 }
+
+#[test]
+fn the_reaction_a_reader_gave_says_so_in_a_word() {
+    let reactions = Reactions {
+        counts: vec![client::ReactionCount {
+            kind: "like".to_owned(),
+            count: 2,
+        }],
+        mine: Some("like".to_owned()),
+    };
+    let bar = reaction_bar(&ReactionView {
+        action: "/a".to_owned(),
+        clear: "/c".to_owned(),
+        counts: Some(&reactions),
+        token: "t",
+        holding: true,
+    });
+    assert_eq!(bar.matches("<span class=\"mark\">yours</span>").count(), 1);
+    assert!(bar.contains("like 2 <span class=\"mark\">yours</span>"));
+}
+
+#[test]
+fn the_poll_option_a_reader_voted_for_says_so_in_a_word() {
+    let mut view = held();
+    view.poll = Some(Poll {
+        id: "p".to_owned(),
+        topic_id: "t".to_owned(),
+        question: "Which?".to_owned(),
+        options: vec![
+            client::PollOption {
+                id: "a".to_owned(),
+                text: "First".to_owned(),
+                votes: 1,
+            },
+            client::PollOption {
+                id: "b".to_owned(),
+                text: "Second".to_owned(),
+                votes: 0,
+            },
+        ],
+        mine: Some("a".to_owned()),
+        total_votes: 1,
+    });
+    let html = subject_page(&subject("T", "b"), &remarks(vec![], 0), &view);
+    assert_eq!(html.matches("<span class=\"mark\">yours</span>").count(), 1);
+    assert!(html.contains("First (1) <span class=\"mark\">yours</span></button>"));
+    assert!(html.contains(">Second (0)</button>"));
+}
+
+#[test]
+fn the_search_choice_in_force_says_so_in_a_word() {
+    let html = narrowing(&Criteria::new("x", Scope::Everything, Order::Relevance));
+    assert_eq!(
+        html.matches("<span class=\"mark\">current</span>").count(),
+        2
+    );
+}

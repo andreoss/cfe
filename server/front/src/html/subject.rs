@@ -163,11 +163,15 @@ fn subject_poll(subject: &Subject, view: &SubjectView) -> String {
             out.push_str(&format!(
                 concat!(
                     "<li><button type=\"submit\" name=\"option\" value=\"{id}\"{mine}>",
-                    "{text} ({votes})</button></li>\n",
+                    "{text} ({votes}){said}</button></li>\n",
                 ),
                 id = escape(&option.id),
                 mine = match poll.mine.as_deref() == Some(option.id.as_str()) {
                     true => " class=\"mine\"",
+                    false => "",
+                },
+                said = match poll.mine.as_deref() == Some(option.id.as_str()) {
+                    true => YOURS,
                     false => "",
                 },
                 text = escape(&option.text),
@@ -200,6 +204,8 @@ fn vote_count(total: u64) -> String {
     }
 }
 
+const YOURS: &str = " <span class=\"mark\">yours</span>";
+
 pub(super) struct ReactionView<'a> {
     pub action: String,
     pub clear: String,
@@ -228,21 +234,22 @@ pub(super) fn reaction_bar(view: &ReactionView<'_>) -> String {
         let label = format!("{kind} {count}");
         out.push_str(&match view.holding {
             true => {
-                let (action, mine) = match mine == kind {
-                    true => (&view.clear, " class=\"reaction mine\""),
-                    false => (&view.action, " class=\"reaction\""),
+                let (action, mine, said) = match mine == kind {
+                    true => (&view.clear, " class=\"reaction mine\"", YOURS),
+                    false => (&view.action, " class=\"reaction\"", ""),
                 };
                 format!(
                     concat!(
                         "<form class=\"inline\" method=\"post\" action=\"{action}\">",
                         "<input type=\"hidden\" name=\"token\" value=\"{token}\">",
                         "<input type=\"hidden\" name=\"kind\" value=\"{kind}\">",
-                        "<button type=\"submit\"{mine}>{label}</button></form>",
+                        "<button type=\"submit\"{mine}>{label}{said}</button></form>",
                     ),
                     action = escape(action),
                     token = escape(view.token),
                     kind = escape(kind),
                     mine = mine,
+                    said = said,
                     label = escape(&label),
                 )
             }
