@@ -1,4 +1,5 @@
 :root {
+  color-scheme: light;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --small: 0.875rem;
   --base: 1rem;
@@ -16,9 +17,11 @@
   --link: #0b4fb3;
   --accent: #e3ecfa;
   --alert: #a8071a;
+  --edge: #7d848d;
 }
 
 body.theme-dark {
+  color-scheme: dark;
   --page: #14171b;
   --text: #e6e8eb;
   --muted: #a6adb7;
@@ -27,6 +30,7 @@ body.theme-dark {
   --link: #8ab4f8;
   --accent: #232b38;
   --alert: #ff8f8f;
+  --edge: #6b7480;
 }
 
 * {
@@ -78,7 +82,7 @@ button {
   font: inherit;
   color: var(--text);
   background: var(--page);
-  border: 1px solid var(--line);
+  border: 1px solid var(--edge);
   border-radius: var(--radius);
   padding: var(--gap-s) var(--gap);
 }
@@ -92,6 +96,12 @@ button {
   background: var(--accent);
   color: var(--link);
   cursor: pointer;
+}
+
+button:disabled {
+  background: var(--band);
+  color: var(--muted);
+  cursor: default;
 }
 
 .masthead {
@@ -166,7 +176,7 @@ code {
 
 .skip {
   margin: 0;
-  padding: var(--gap-s) var(--gap-l);
+  padding: 0;
 }
 
 .skip a {
@@ -178,6 +188,8 @@ code {
 .skip a:focus {
   position: static;
   left: auto;
+  display: block;
+  padding: var(--gap-s) var(--gap-l);
 }
 
 .marks {
@@ -699,5 +711,51 @@ blockquote.answer p {
 
   ol.remarks {
     padding-left: var(--gap);
+  }
+
+  .topics th[scope="row"],
+  .sections th[scope="row"],
+  table.archive th[scope="row"] {
+    width: auto;
+  }
+
+  .topics,
+  .topics tbody,
+  .sections,
+  .sections tbody {
+    display: block;
+  }
+
+  .topics caption,
+  .sections caption {
+    display: block;
+  }
+
+  .topics thead,
+  .sections thead {
+    position: absolute;
+    left: -9999px;
+  }
+
+  .topics tr,
+  .sections tr {
+    display: block;
+    padding: var(--gap-s) 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .topics th,
+  .topics td,
+  .sections th,
+  .sections td {
+    display: inline-block;
+    border: 0;
+    padding: 0 var(--gap) 0 0;
+  }
+
+  .topics th[scope="row"],
+  .sections th[scope="row"] {
+    display: block;
+    padding-bottom: var(--gap-s);
   }
 }

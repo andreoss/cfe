@@ -122,6 +122,9 @@ fn text_reads_at_four_and_a_half_to_one_in_both_themes() {
             ("link", "band"),
             ("text", "accent"),
             ("link", "accent"),
+            ("page", "link"),
+            ("alert", "band"),
+            ("alert", "accent"),
         ] {
             let found = ratio(&set[ink], &set[ground]);
             assert!(found >= 4.5, "{selector}: {ink} on {ground} is {found:.2}");
@@ -209,4 +212,66 @@ fn a_class_counts_as_styled_only_by_its_whole_name() {
     assert!(styled.contains("tag"));
     assert!(!styled.contains("tag-"));
     assert!(!styled.contains("5rem"));
+}
+
+#[test]
+fn a_control_border_reads_at_three_to_one_in_both_themes() {
+    for selector in [":root", "body.theme-dark"] {
+        let set = variables(selector);
+        let found = ratio(&set["edge"], &set["page"]);
+        assert!(found >= 3.0, "{selector}: edge on page is {found:.2}");
+    }
+    let control = CSS
+        .split('}')
+        .find(|rule| rule.contains("input,") && rule.contains("border: 1px solid"))
+        .expect("no rule for controls");
+    assert!(control.contains("var(--edge)"));
+}
+
+#[test]
+fn a_disabled_control_does_not_look_pressable() {
+    let rule = CSS
+        .split('}')
+        .find(|rule| rule.contains("button:disabled"))
+        .expect("no rule for a disabled control");
+    assert!(rule.contains("cursor: default"));
+    assert!(rule.contains("var(--muted)"));
+}
+
+#[test]
+fn native_controls_follow_the_theme() {
+    assert!(block(":root").contains("color-scheme: light"));
+    assert!(block("body.theme-dark").contains("color-scheme: dark"));
+}
+
+#[test]
+fn the_skip_link_takes_no_room_until_it_is_focused() {
+    let rule = CSS
+        .split('}')
+        .find(|rule| rule.contains(".skip {"))
+        .expect("no rule for the skip block");
+    assert!(rule.contains("padding: 0"));
+}
+
+#[test]
+fn list_rows_give_way_on_a_narrow_screen() {
+    let narrow = &CSS[CSS.find("@media").unwrap()..];
+    assert!(narrow.contains(".topics th[scope=\"row\"]"));
+    assert!(narrow.contains("width: auto"));
+}
+
+#[test]
+fn list_tables_stack_on_a_narrow_screen_and_keep_their_headings() {
+    let narrow = &CSS[CSS.find("@media").unwrap()..];
+    let stack = narrow
+        .split('}')
+        .find(|rule| rule.contains(".topics tr"))
+        .expect("no stacking rule");
+    assert!(stack.contains("display: block"));
+    let head = narrow
+        .split('}')
+        .find(|rule| rule.contains(".topics thead"))
+        .expect("no rule for the headings");
+    assert!(head.contains("left: -9999px"));
+    assert!(!head.contains("display: none"));
 }
