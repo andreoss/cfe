@@ -5,7 +5,7 @@ pub fn section_list(sections: &[Section]) -> String {
         return "<p class=\"none\">No sections yet.</p>\n".to_owned();
     }
     let mut out = String::from(
-        "<table class=\"sections\">\n<caption>Sections</caption>\n<thead>\n<tr><th scope=\"col\">Section</th><th scope=\"col\">Address</th><th scope=\"col\">May post</th></tr>\n</thead>\n<tbody>\n",
+        "<div class=\"scroll\" tabindex=\"0\">\n<table class=\"sections\">\n<caption>Sections</caption>\n<thead>\n<tr><th scope=\"col\">Section</th><th scope=\"col\">Address</th><th scope=\"col\">May post</th></tr>\n</thead>\n<tbody>\n",
     );
     for section in sections {
         out.push_str(&format!(
@@ -15,13 +15,13 @@ pub fn section_list(sections: &[Section]) -> String {
             may_post = if section.may_post { "yes" } else { "no" },
         ));
     }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</tbody>\n</table>\n</div>\n");
     out
 }
 
 pub fn topic_list(section: &Section, topics: &Paged<Topic>) -> String {
     let mut out = format!(
-        "<h2>{title}</h2>\n<table class=\"topics\">\n<caption>{count}</caption>\n<thead>\n<tr><th scope=\"col\">Subject</th><th scope=\"col\">Written by</th><th scope=\"col\">Written at</th><th scope=\"col\">Tags</th></tr>\n</thead>\n<tbody>\n",
+        "<h2>{title}</h2>\n<div class=\"scroll\" tabindex=\"0\">\n<table class=\"topics\">\n<caption>{count}</caption>\n<thead>\n<tr><th scope=\"col\">Subject</th><th scope=\"col\">Written by</th><th scope=\"col\">Written at</th><th scope=\"col\">Tags</th></tr>\n</thead>\n<tbody>\n",
         title = escape(&section.title),
         count = escape(&subject_count(topics.page.total)),
     );
@@ -29,7 +29,7 @@ pub fn topic_list(section: &Section, topics: &Paged<Topic>) -> String {
         out.push_str("<tr><td colspan=\"4\">No subjects here yet.</td></tr>\n");
     }
     out.push_str(&topic_rows(&topics.items));
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</tbody>\n</table>\n</div>\n");
     out.push_str(&feed_link(
         &section_feed_address(&section.slug),
         "The feed of this section",
@@ -97,12 +97,12 @@ pub fn tag_page(tag: &Tag, topics: &Paged<Topic>, chrome: &Chrome) -> String {
         "<h3>{count}</h3>\n",
         count = escape(&subject_count(topics.page.total))
     ));
-    out.push_str("<table class=\"topics\">\n<thead>\n<tr><th scope=\"col\">Subject</th><th scope=\"col\">Written by</th><th scope=\"col\">Written at</th><th scope=\"col\">Tags</th></tr>\n</thead>\n<tbody>\n");
+    out.push_str("<div class=\"scroll\" tabindex=\"0\">\n<table class=\"topics\">\n<thead>\n<tr><th scope=\"col\">Subject</th><th scope=\"col\">Written by</th><th scope=\"col\">Written at</th><th scope=\"col\">Tags</th></tr>\n</thead>\n<tbody>\n");
     if topics.items.is_empty() {
         out.push_str("<tr><td colspan=\"4\">No subject carries this tag yet.</td></tr>\n");
     }
     out.push_str(&topic_rows(&topics.items));
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</tbody>\n</table>\n</div>\n");
     out.push_str(&feed_link(
         &tag_feed_address(&tag.slug),
         "The feed of this tag",

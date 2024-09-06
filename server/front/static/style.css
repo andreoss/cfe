@@ -67,6 +67,7 @@ p {
 }
 
 a:focus,
+.scroll:focus,
 button:focus,
 input:focus,
 select:focus,
@@ -598,6 +599,11 @@ ul.changes {
   font-weight: bold;
 }
 
+.scroll {
+  overflow-x: auto;
+  margin: 0 0 var(--gap);
+}
+
 .hint {
   color: var(--muted);
   font-size: var(--small);
@@ -721,45 +727,6 @@ blockquote.answer p {
   .sections th[scope="row"],
   table.archive th[scope="row"] {
     width: auto;
-  }
-
-  .topics,
-  .topics tbody,
-  .sections,
-  .sections tbody {
-    display: block;
-  }
-
-  .topics caption,
-  .sections caption {
-    display: block;
-  }
-
-  .topics thead,
-  .sections thead {
-    position: absolute;
-    left: -9999px;
-  }
-
-  .topics tr,
-  .sections tr {
-    display: block;
-    padding: var(--gap-s) 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .topics th,
-  .topics td,
-  .sections th,
-  .sections td {
-    display: inline-block;
-    border: 0;
-    padding: 0 var(--gap) 0 0;
-  }
-
-  .topics th[scope="row"],
-  .sections th[scope="row"] {
-    display: block;
-    padding-bottom: var(--gap-s);
+    min-width: 14rem;
   }
 }

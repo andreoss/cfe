@@ -112,7 +112,7 @@ fn kept_page(heading: &str, address: &str, empty: &str, topics: &Paged<Topic>) -
         concat!(
             "<h2>{heading}</h2>\n",
             "<h3>{count}</h3>\n",
-            "<table class=\"topics\">\n<thead>\n<tr><th scope=\"col\">Subject</th>",
+            "<div class=\"scroll\" tabindex=\"0\">\n<table class=\"topics\">\n<thead>\n<tr><th scope=\"col\">Subject</th>",
             "<th scope=\"col\">Written by</th><th scope=\"col\">Written at</th>",
             "<th scope=\"col\">Tags</th></tr>\n</thead>\n<tbody>\n"
         ),
@@ -126,7 +126,7 @@ fn kept_page(heading: &str, address: &str, empty: &str, topics: &Paged<Topic>) -
         ));
     }
     out.push_str(&topic_rows(&topics.items));
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</tbody>\n</table>\n</div>\n");
     out.push_str(&pager(address, &topics.page));
     out
 }

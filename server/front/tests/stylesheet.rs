@@ -268,17 +268,12 @@ fn list_rows_give_way_on_a_narrow_screen() {
 }
 
 #[test]
-fn list_tables_stack_on_a_narrow_screen_and_keep_their_headings() {
-    let narrow = &CSS[CSS.find("@media").unwrap()..];
-    let stack = narrow
+fn a_wide_table_scrolls_in_its_own_box_and_keeps_its_headings() {
+    let rule = CSS
         .split('}')
-        .find(|rule| rule.contains(".topics tr"))
-        .expect("no stacking rule");
-    assert!(stack.contains("display: block"));
-    let head = narrow
-        .split('}')
-        .find(|rule| rule.contains(".topics thead"))
-        .expect("no rule for the headings");
-    assert!(head.contains("left: -9999px"));
-    assert!(!head.contains("display: none"));
+        .find(|rule| rule.contains(".scroll {"))
+        .expect("no rule for the scrolling box");
+    assert!(rule.contains("overflow-x: auto"));
+    assert!(!CSS.contains("left: -9999px;\n  }\n\n  .topics"));
+    assert!(CSS.contains(".scroll:focus"));
 }

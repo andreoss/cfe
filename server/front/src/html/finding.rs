@@ -10,7 +10,7 @@ pub fn archive_page(months: &[ArchiveMonth]) -> String {
     }
     let mut out = concat!(
         "<h2>Archive</h2>\n",
-        "<table class=\"archive\">\n<caption>Months and the subjects written in them</caption>\n",
+        "<div class=\"scroll\" tabindex=\"0\">\n<table class=\"archive\">\n<caption>Months and the subjects written in them</caption>\n",
         "<thead>\n<tr><th scope=\"col\">Month</th>",
         "<th scope=\"col\">Subjects</th></tr>\n</thead>\n<tbody>\n"
     )
@@ -24,7 +24,7 @@ pub fn archive_page(months: &[ArchiveMonth]) -> String {
             count = escape(&subject_count(month.topics)),
         ));
     }
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</tbody>\n</table>\n</div>\n");
     out
 }
 
@@ -37,7 +37,7 @@ pub fn archive_month_page(year: i32, month: u8, topics: &Paged<Topic>) -> String
         concat!(
             "<h2>{name} {year}</h2>\n",
             "<h3>{count}</h3>\n",
-            "<table class=\"topics\">\n<thead>\n<tr><th scope=\"col\">Subject</th>",
+            "<div class=\"scroll\" tabindex=\"0\">\n<table class=\"topics\">\n<thead>\n<tr><th scope=\"col\">Subject</th>",
             "<th scope=\"col\">Written by</th><th scope=\"col\">Written at</th>",
             "<th scope=\"col\">Tags</th></tr>\n</thead>\n<tbody>\n"
         ),
@@ -49,7 +49,7 @@ pub fn archive_month_page(year: i32, month: u8, topics: &Paged<Topic>) -> String
         out.push_str("<tr><td colspan=\"4\">No subject was written in this month.</td></tr>\n");
     }
     out.push_str(&topic_rows(&topics.items));
-    out.push_str("</tbody>\n</table>\n");
+    out.push_str("</tbody>\n</table>\n</div>\n");
     out.push_str(&archive_link());
     out.push_str(&pager(&archive_month_address(year, month), &topics.page));
     out

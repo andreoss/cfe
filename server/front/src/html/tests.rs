@@ -1200,3 +1200,20 @@ fn the_search_choice_in_force_says_so_in_a_word() {
         2
     );
 }
+
+#[test]
+fn every_table_sits_in_a_scrolling_wrapper_that_can_be_focused() {
+    let list = topic_list(
+        &section("general", "General", true),
+        &paged(vec![topic("1", "First")], 1),
+    );
+    let sections = section_list(&[section("x", "X", true)]);
+    for html in [list, sections] {
+        assert_eq!(
+            html.matches("<div class=\"scroll\" tabindex=\"0\">\n<table")
+                .count(),
+            1
+        );
+        assert!(html.contains("</table>\n</div>\n"));
+    }
+}
