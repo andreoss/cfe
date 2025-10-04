@@ -6,9 +6,7 @@
     "test": "cucumber-js"
   },
   "devDependencies": {
-    "@cucumber/cucumber": "^13.2.1"
-  },
-  "dependencies": {
+    "@cucumber/cucumber": "^13.2.1",
     "selenium-webdriver": "^4.48.0"
   }
 }
