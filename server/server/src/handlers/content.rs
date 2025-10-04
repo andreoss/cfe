@@ -379,6 +379,7 @@ pub async fn create_topic_handler(
             let group = groups
                 .find_by_slug(section.id(), &group_slug)
                 .await
+                .map_err(|_| storage_unavailable())?
                 .ok_or_else(|| error(StatusCode::UNPROCESSABLE_ENTITY, "group not found"))?;
             Some(group.id())
         }
@@ -462,6 +463,7 @@ fn tag_error(e: app::TagError) -> (StatusCode, Json<ErrorResponse>) {
         app::TagError::MeansItself => {
             error(StatusCode::UNPROCESSABLE_ENTITY, "a tag cannot mean itself")
         }
+        app::TagError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -473,9 +475,11 @@ pub async fn get_tag_handler(
     let slug =
         Slug::parse(&tag).map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid tag"))?;
     let tags = state.backend.tags();
-    let stored = tags.find(&slug).await;
+    let stored = tags.find(&slug).await.map_err(|_| storage_unavailable())?;
     let following = match &current {
-        Some(user) => is_following(&*tags, user, &slug).await,
+        Some(user) => is_following(&*tags, user, &slug)
+            .await
+            .map_err(|_| storage_unavailable())?,
         None => false,
     };
     Ok(Json(TagResponse {
@@ -542,7 +546,9 @@ pub async fn follow_tag_handler(
     let slug =
         Slug::parse(&tag).map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid tag"))?;
     let tags = state.backend.tags();
-    follow_tag(&*tags, &current, &slug).await;
+    follow_tag(&*tags, &current, &slug)
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -554,22 +560,23 @@ pub async fn unfollow_tag_handler(
     let slug =
         Slug::parse(&tag).map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid tag"))?;
     let tags = state.backend.tags();
-    stop_following(&*tags, &current, &slug).await;
+    stop_following(&*tags, &current, &slug)
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn followed_tags_handler(
     State(state): State<AppState>,
     CurrentUser(current): CurrentUser,
-) -> Json<Vec<String>> {
+) -> Result<Json<Vec<String>>, (StatusCode, Json<ErrorResponse>)> {
     let tags = state.backend.tags();
-    Json(
-        followed_tags(&*tags, &current)
-            .await
-            .into_iter()
-            .map(|s| s.as_str().to_owned())
-            .collect(),
-    )
+    let slugs = followed_tags(&*tags, &current)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(Json(
+        slugs.into_iter().map(|s| s.as_str().to_owned()).collect(),
+    ))
 }
 
 pub async fn list_topics_by_tag_handler(
@@ -584,7 +591,9 @@ pub async fn list_topics_by_tag_handler(
     let topics = state.backend.topics();
     let tag_repo = state.backend.tags();
     let visibility = app::Visibility::of(current.as_ref());
-    let mut list = topics_for_tag(&*tag_repo, &*topics, &tag, page, visibility).await;
+    let mut list = topics_for_tag(&*tag_repo, &*topics, &tag, page, visibility)
+        .await
+        .map_err(|_| storage_unavailable())?;
     list.items.retain(|t| app::visible_to(t, current.as_ref()));
     let mut responses = Vec::with_capacity(list.items.len());
     for topic in &list.items {
@@ -656,7 +665,9 @@ pub async fn list_groups_handler(
         .await
         .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "section not found"))?;
-    let list = list_groups(&*groups, section.id()).await;
+    let list = list_groups(&*groups, section.id())
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(Json(
         list.into_iter()
             .map(|g| GroupResponse {
@@ -716,6 +727,7 @@ pub async fn move_topic_handler(
     let group = groups
         .find_by_slug(topic.section_id(), &group_slug)
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::UNPROCESSABLE_ENTITY, "group not found"))?;
     let topic = move_topic(
         &*topics,
@@ -732,6 +744,7 @@ pub async fn move_topic_handler(
         MoveTopicError::WrongSection => {
             error(StatusCode::UNPROCESSABLE_ENTITY, "group in another section")
         }
+        MoveTopicError::Storage(_) => storage_unavailable(),
     })?;
     topic_response(&state, &topic).await
 }

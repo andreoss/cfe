@@ -1,10 +1,11 @@
 use crate::paging::Paged;
-use crate::ports::{TagRepository, TopicRepository};
+use crate::ports::{StorageError, StorageResult, TagRepository, TopicRepository};
 use crate::topics::Visibility;
 use domain::{Page, Slug, Tag, TagDescription, Topic, User, UserId};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum TagError {
+    Storage(StorageError),
     NotAuthorized,
     MeansItself,
 }
@@ -21,9 +22,10 @@ pub async fn describe_tag(
     let existing = tags
         .find(slug)
         .await
+        .map_err(TagError::Storage)?
         .unwrap_or_else(|| Tag::new(slug.clone()));
     let described = existing.described(description);
-    tags.save(&described).await;
+    tags.save(&described).await.map_err(TagError::Storage)?;
     Ok(described)
 }
 
@@ -39,29 +41,36 @@ pub async fn make_synonym(
     let existing = tags
         .find(slug)
         .await
+        .map_err(TagError::Storage)?
         .unwrap_or_else(|| Tag::new(slug.clone()));
     let synonym = existing.meaning(means).ok_or(TagError::MeansItself)?;
-    tags.save(&synonym).await;
+    tags.save(&synonym).await.map_err(TagError::Storage)?;
     Ok(synonym)
 }
 
-pub async fn what_it_means(tags: &(impl TagRepository + ?Sized), slug: &Slug) -> Slug {
+pub async fn what_it_means(
+    tags: &(impl TagRepository + ?Sized),
+    slug: &Slug,
+) -> StorageResult<Slug> {
     let mut seen: Vec<Slug> = vec![slug.clone()];
     let mut current = slug.clone();
     for _ in 0..8 {
-        let Some(tag) = tags.find(&current).await else {
-            return current;
-        };
-        let Some(next) = tag.means() else {
-            return current;
-        };
-        if seen.contains(next) {
-            return current;
+        match tags.find(&current).await {
+            Ok(Some(tag)) => {
+                let Some(next) = tag.means() else {
+                    return Ok(current);
+                };
+                if seen.contains(next) {
+                    return Ok(current);
+                }
+                seen.push(next.clone());
+                current = next.clone();
+            }
+            Ok(None) => return Ok(current),
+            Err(e) => return Err(e),
         }
-        seen.push(next.clone());
-        current = next.clone();
     }
-    current
+    Ok(current)
 }
 
 pub async fn topics_for_tag(
@@ -70,38 +79,52 @@ pub async fn topics_for_tag(
     slug: &Slug,
     page: Page,
     visibility: Visibility,
-) -> Paged<Topic> {
-    let canonical = what_it_means(tags, slug).await;
+) -> StorageResult<Paged<Topic>> {
+    let canonical = what_it_means(tags, slug).await?;
     let mut items = topics.list_by_tag(&canonical, page).await;
     items.retain(|t| visibility.allows(t));
     let total = topics.count_by_tag(&canonical).await;
-    Paged::new(items, page, total)
+    Ok(Paged::new(items, page, total))
 }
 
-pub async fn follow_tag(tags: &(impl TagRepository + ?Sized), follower: &User, slug: &Slug) {
-    let canonical = what_it_means(tags, slug).await;
-    tags.follow(follower.id(), &canonical).await;
+pub async fn follow_tag(
+    tags: &(impl TagRepository + ?Sized),
+    follower: &User,
+    slug: &Slug,
+) -> StorageResult<()> {
+    let canonical = what_it_means(tags, slug).await?;
+    tags.follow(follower.id(), &canonical).await
 }
 
-pub async fn stop_following(tags: &(impl TagRepository + ?Sized), follower: &User, slug: &Slug) {
-    let canonical = what_it_means(tags, slug).await;
-    tags.unfollow(follower.id(), &canonical).await;
+pub async fn stop_following(
+    tags: &(impl TagRepository + ?Sized),
+    follower: &User,
+    slug: &Slug,
+) -> StorageResult<()> {
+    let canonical = what_it_means(tags, slug).await?;
+    tags.unfollow(follower.id(), &canonical).await
 }
 
 pub async fn is_following(
     tags: &(impl TagRepository + ?Sized),
     follower: &User,
     slug: &Slug,
-) -> bool {
-    let canonical = what_it_means(tags, slug).await;
+) -> StorageResult<bool> {
+    let canonical = what_it_means(tags, slug).await?;
     tags.is_following(follower.id(), &canonical).await
 }
 
-pub async fn followed_tags(tags: &(impl TagRepository + ?Sized), follower: &User) -> Vec<Slug> {
+pub async fn followed_tags(
+    tags: &(impl TagRepository + ?Sized),
+    follower: &User,
+) -> StorageResult<Vec<Slug>> {
     tags.followed_by(follower.id()).await
 }
 
-pub async fn followers_of(tags: &(impl TagRepository + ?Sized), slug: &Slug) -> Vec<UserId> {
+pub async fn followers_of(
+    tags: &(impl TagRepository + ?Sized),
+    slug: &Slug,
+) -> StorageResult<Vec<UserId>> {
     tags.followers(slug).await
 }
 
@@ -153,7 +176,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(tag.description().map(|d| d.as_str()), Some("the language"));
-        assert!(repo.find(&slug("rust")).await.is_some());
+        assert!(repo.find(&slug("rust")).await.unwrap().is_some());
     }
 
     #[tokio::test]
@@ -171,13 +194,19 @@ mod tests {
         make_synonym(&repo, &operator(), &slug("rustlang"), slug("rust"))
             .await
             .unwrap();
-        assert_eq!(what_it_means(&repo, &slug("rustlang")).await, slug("rust"));
+        assert_eq!(
+            what_it_means(&repo, &slug("rustlang")).await.unwrap(),
+            slug("rust")
+        );
     }
 
     #[tokio::test]
     async fn a_tag_that_means_nothing_else_means_itself() {
         let repo = FakeTagRepo::new();
-        assert_eq!(what_it_means(&repo, &slug("rust")).await, slug("rust"));
+        assert_eq!(
+            what_it_means(&repo, &slug("rust")).await.unwrap(),
+            slug("rust")
+        );
     }
 
     #[tokio::test]
@@ -198,7 +227,10 @@ mod tests {
         make_synonym(&repo, &operator(), &slug("rustlang"), slug("rust"))
             .await
             .unwrap();
-        assert_eq!(what_it_means(&repo, &slug("rs")).await, slug("rust"));
+        assert_eq!(
+            what_it_means(&repo, &slug("rs")).await.unwrap(),
+            slug("rust")
+        );
     }
 
     #[tokio::test]
@@ -210,7 +242,7 @@ mod tests {
         make_synonym(&repo, &operator(), &slug("two"), slug("one"))
             .await
             .unwrap();
-        let landed = what_it_means(&repo, &slug("one")).await;
+        let landed = what_it_means(&repo, &slug("one")).await.unwrap();
         assert!(landed == slug("one") || landed == slug("two"));
     }
 
@@ -229,7 +261,8 @@ mod tests {
             Page::first(),
             Visibility::moderator(),
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(found.total, 1);
         assert_eq!(found.items.len(), 1);
     }
@@ -238,12 +271,15 @@ mod tests {
     async fn following_a_tag_and_letting_it_go() {
         let repo = FakeTagRepo::new();
         let reader = user("reader_01");
-        assert!(!is_following(&repo, &reader, &slug("rust")).await);
-        follow_tag(&repo, &reader, &slug("rust")).await;
-        assert!(is_following(&repo, &reader, &slug("rust")).await);
-        assert_eq!(followed_tags(&repo, &reader).await, vec![slug("rust")]);
-        stop_following(&repo, &reader, &slug("rust")).await;
-        assert!(!is_following(&repo, &reader, &slug("rust")).await);
+        assert!(!is_following(&repo, &reader, &slug("rust")).await.unwrap());
+        follow_tag(&repo, &reader, &slug("rust")).await.unwrap();
+        assert!(is_following(&repo, &reader, &slug("rust")).await.unwrap());
+        assert_eq!(
+            followed_tags(&repo, &reader).await.unwrap(),
+            vec![slug("rust")]
+        );
+        stop_following(&repo, &reader, &slug("rust")).await.unwrap();
+        assert!(!is_following(&repo, &reader, &slug("rust")).await.unwrap());
     }
 
     #[tokio::test]
@@ -253,26 +289,37 @@ mod tests {
         make_synonym(&repo, &operator(), &slug("rustlang"), slug("rust"))
             .await
             .unwrap();
-        follow_tag(&repo, &reader, &slug("rustlang")).await;
-        assert!(is_following(&repo, &reader, &slug("rust")).await);
-        assert_eq!(followed_tags(&repo, &reader).await, vec![slug("rust")]);
+        follow_tag(&repo, &reader, &slug("rustlang")).await.unwrap();
+        assert!(is_following(&repo, &reader, &slug("rust")).await.unwrap());
+        assert_eq!(
+            followed_tags(&repo, &reader).await.unwrap(),
+            vec![slug("rust")]
+        );
     }
 
     #[tokio::test]
     async fn following_twice_follows_once() {
         let repo = FakeTagRepo::new();
         let reader = user("reader_01");
-        follow_tag(&repo, &reader, &slug("rust")).await;
-        follow_tag(&repo, &reader, &slug("rust")).await;
-        assert_eq!(followed_tags(&repo, &reader).await.len(), 1);
+        follow_tag(&repo, &reader, &slug("rust")).await.unwrap();
+        follow_tag(&repo, &reader, &slug("rust")).await.unwrap();
+        assert_eq!(followed_tags(&repo, &reader).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
     async fn a_tag_knows_who_follows_it() {
         let repo = FakeTagRepo::new();
         let reader = user("reader_01");
-        follow_tag(&repo, &reader, &slug("rust")).await;
-        assert_eq!(followers_of(&repo, &slug("rust")).await, vec![reader.id()]);
-        assert!(followers_of(&repo, &slug("other")).await.is_empty());
+        follow_tag(&repo, &reader, &slug("rust")).await.unwrap();
+        assert_eq!(
+            followers_of(&repo, &slug("rust")).await.unwrap(),
+            vec![reader.id()]
+        );
+        assert!(
+            followers_of(&repo, &slug("other"))
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 }

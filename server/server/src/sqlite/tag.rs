@@ -1,6 +1,6 @@
 use crate::sqlite::conn::Db;
-use crate::sqlite::topic::{count, opt_text, read_uuid, uuid_value};
-use app::TagRepository;
+use crate::sqlite::topic::{opt_text, read_uuid, try_count, uuid_value};
+use app::{StorageError, StorageResult, TagRepository};
 use domain::{Slug, Tag, TagDescription, UserId};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -44,51 +44,55 @@ fn to_tag(row: TagRow) -> Option<Tag> {
     Some(Tag::from_parts(slug, description, means))
 }
 
-async fn load_tags(db: &Db, sql: String, params: Vec<Value>) -> Vec<Tag> {
+async fn load_tags(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<Tag>> {
     let rows: Vec<TagRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare tags");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(tag_row(row))
                 })
-                .expect("query tags");
-            mapped.map(|r| r.expect("read tag")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().filter_map(to_tag).collect()
+        .await?;
+    Ok(rows.into_iter().filter_map(to_tag).collect())
 }
 
 #[async_trait::async_trait]
 impl TagRepository for SqliteTagRepository {
-    async fn save(&self, tag: &Tag) {
+    async fn save(&self, tag: &Tag) -> StorageResult<()> {
         let params = vec![
             Value::Text(tag.slug().as_str().to_owned()),
             opt_text(tag.description().map(|d| d.as_str())),
             opt_text(tag.means().map(|m| m.as_str())),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO tags (slug, description, means) VALUES (?, ?, ?) \
                  ON CONFLICT (slug) \
                  DO UPDATE SET description = excluded.description, means = excluded.means",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn find(&self, slug: &Slug) -> Option<Tag> {
-        load_tags(
+    async fn find(&self, slug: &Slug) -> StorageResult<Option<Tag>> {
+        Ok(load_tags(
             &self.db,
             format!("SELECT {TAG_COLUMNS} FROM tags WHERE slug = ?"),
             vec![Value::Text(slug.as_str().to_owned())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list(&self) -> Vec<Tag> {
+    async fn list(&self) -> StorageResult<Vec<Tag>> {
         load_tags(
             &self.db,
             format!("SELECT {TAG_COLUMNS} FROM tags ORDER BY slug"),
@@ -97,9 +101,9 @@ impl TagRepository for SqliteTagRepository {
         .await
     }
 
-    async fn follow(&self, user_id: UserId, slug: &Slug) {
+    async fn follow(&self, user_id: UserId, slug: &Slug) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO tag_follows (user_id, slug) VALUES (?, ?) \
                  ON CONFLICT (user_id, slug) DO NOTHING",
                 vec![
@@ -107,23 +111,23 @@ impl TagRepository for SqliteTagRepository {
                     Value::Text(slug.as_str().to_owned()),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn unfollow(&self, user_id: UserId, slug: &Slug) {
+    async fn unfollow(&self, user_id: UserId, slug: &Slug) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "DELETE FROM tag_follows WHERE user_id = ? AND slug = ?",
                 vec![
                     uuid_value(user_id.as_uuid()),
                     Value::Text(slug.as_str().to_owned()),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn is_following(&self, user_id: UserId, slug: &Slug) -> bool {
-        count(
+    async fn is_following(&self, user_id: UserId, slug: &Slug) -> StorageResult<bool> {
+        Ok(try_count(
             &self.db,
             "SELECT COUNT(*) FROM tag_follows WHERE user_id = ? AND slug = ?",
             vec![
@@ -131,44 +135,54 @@ impl TagRepository for SqliteTagRepository {
                 Value::Text(slug.as_str().to_owned()),
             ],
         )
-        .await
-            > 0
+        .await?
+            > 0)
     }
 
-    async fn followed_by(&self, user_id: UserId) -> Vec<Slug> {
+    async fn followed_by(&self, user_id: UserId) -> StorageResult<Vec<Slug>> {
         let params = [uuid_value(user_id.as_uuid())];
         let slugs: Vec<String> = self
             .db
-            .call(move |conn| {
+            .try_call(move |conn| {
                 let mut stmt = conn
                     .prepare("SELECT slug FROM tag_follows WHERE user_id = ? ORDER BY slug")
-                    .expect("prepare followed tags");
+                    .map_err(StorageError::new)?;
                 let mapped = stmt
                     .query_map(rusqlite::params_from_iter(params.iter()), |row| row.get(0))
-                    .expect("query followed tags");
-                mapped.map(|r| r.expect("read followed tag")).collect()
+                    .map_err(StorageError::new)?;
+                let mut out = Vec::new();
+                for row in mapped {
+                    out.push(row.map_err(StorageError::new)?);
+                }
+                Ok(out)
             })
-            .await;
-        slugs
+            .await?;
+        Ok(slugs
             .into_iter()
             .filter_map(|slug| Slug::parse(&slug).ok())
-            .collect()
+            .collect())
     }
 
-    async fn followers(&self, slug: &Slug) -> Vec<UserId> {
+    async fn followers(&self, slug: &Slug) -> StorageResult<Vec<UserId>> {
         let params = [Value::Text(slug.as_str().to_owned())];
-        self.db
-            .call(move |conn| {
+        let rows: Vec<UserId> = self
+            .db
+            .try_call(move |conn| {
                 let mut stmt = conn
                     .prepare("SELECT user_id FROM tag_follows WHERE slug = ? ORDER BY user_id")
-                    .expect("prepare tag followers");
+                    .map_err(StorageError::new)?;
                 let mapped = stmt
                     .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                         Ok(UserId::new(read_uuid(row, 0)))
                     })
-                    .expect("query tag followers");
-                mapped.map(|r| r.expect("read tag follower")).collect()
+                    .map_err(StorageError::new)?;
+                let mut out = Vec::new();
+                for row in mapped {
+                    out.push(row.map_err(StorageError::new)?);
+                }
+                Ok(out)
             })
-            .await
+            .await?;
+        Ok(rows)
     }
 }

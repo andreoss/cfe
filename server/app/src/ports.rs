@@ -45,14 +45,14 @@ pub trait SectionRepository {
 
 #[async_trait::async_trait]
 pub trait TagRepository {
-    async fn save(&self, tag: &Tag);
-    async fn find(&self, slug: &Slug) -> Option<Tag>;
-    async fn list(&self) -> Vec<Tag>;
-    async fn follow(&self, user_id: UserId, slug: &Slug);
-    async fn unfollow(&self, user_id: UserId, slug: &Slug);
-    async fn is_following(&self, user_id: UserId, slug: &Slug) -> bool;
-    async fn followed_by(&self, user_id: UserId) -> Vec<Slug>;
-    async fn followers(&self, slug: &Slug) -> Vec<UserId>;
+    async fn save(&self, tag: &Tag) -> StorageResult<()>;
+    async fn find(&self, slug: &Slug) -> StorageResult<Option<Tag>>;
+    async fn list(&self) -> StorageResult<Vec<Tag>>;
+    async fn follow(&self, user_id: UserId, slug: &Slug) -> StorageResult<()>;
+    async fn unfollow(&self, user_id: UserId, slug: &Slug) -> StorageResult<()>;
+    async fn is_following(&self, user_id: UserId, slug: &Slug) -> StorageResult<bool>;
+    async fn followed_by(&self, user_id: UserId) -> StorageResult<Vec<Slug>>;
+    async fn followers(&self, slug: &Slug) -> StorageResult<Vec<UserId>>;
 }
 
 #[async_trait::async_trait]
@@ -76,11 +76,15 @@ pub trait TopicRepository {
 
 #[async_trait::async_trait]
 pub trait GroupRepository {
-    async fn save(&self, group: &Group);
-    async fn update(&self, group: &Group);
-    async fn find_by_id(&self, id: GroupId) -> Option<Group>;
-    async fn find_by_slug(&self, section_id: SectionId, slug: &Slug) -> Option<Group>;
-    async fn list_by_section(&self, section_id: SectionId) -> Vec<Group>;
+    async fn save(&self, group: &Group) -> StorageResult<()>;
+    async fn update(&self, group: &Group) -> StorageResult<()>;
+    async fn find_by_id(&self, id: GroupId) -> StorageResult<Option<Group>>;
+    async fn find_by_slug(
+        &self,
+        section_id: SectionId,
+        slug: &Slug,
+    ) -> StorageResult<Option<Group>>;
+    async fn list_by_section(&self, section_id: SectionId) -> StorageResult<Vec<Group>>;
 }
 
 #[async_trait::async_trait]

@@ -1,4 +1,4 @@
-use app::GroupRepository;
+use app::{GroupRepository, StorageError, StorageResult};
 use domain::{Group, GroupId, SectionId, Slug, Title};
 use sqlx::{FromRow, PgPool};
 
@@ -33,7 +33,7 @@ fn to_group(row: Row) -> Group {
 
 #[async_trait::async_trait]
 impl GroupRepository for PgGroupRepository {
-    async fn save(&self, group: &Group) {
+    async fn save(&self, group: &Group) -> StorageResult<()> {
         sqlx::query("INSERT INTO groups (id, section_id, name, slug) VALUES ($1, $2, $3, $4)")
             .bind(group.id().as_uuid())
             .bind(group.section_id().as_uuid())
@@ -41,51 +41,57 @@ impl GroupRepository for PgGroupRepository {
             .bind(group.slug().as_str())
             .execute(&self.pool)
             .await
-            .expect("insert group");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn update(&self, group: &Group) {
+    async fn update(&self, group: &Group) -> StorageResult<()> {
         sqlx::query("UPDATE groups SET name = $1 WHERE id = $2")
             .bind(group.name().as_str())
             .bind(group.id().as_uuid())
             .execute(&self.pool)
             .await
-            .expect("update group");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: GroupId) -> Option<Group> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn find_by_id(&self, id: GroupId) -> StorageResult<Option<Group>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM groups WHERE id = $1"
         ))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find group by id")
-        .map(to_group)
+        .map_err(StorageError::new)?
+        .map(to_group))
     }
 
-    async fn find_by_slug(&self, section_id: SectionId, slug: &Slug) -> Option<Group> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn find_by_slug(
+        &self,
+        section_id: SectionId,
+        slug: &Slug,
+    ) -> StorageResult<Option<Group>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM groups WHERE section_id = $1 AND slug = $2"
         ))
         .bind(section_id.as_uuid())
         .bind(slug.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find group by slug")
-        .map(to_group)
+        .map_err(StorageError::new)?
+        .map(to_group))
     }
 
-    async fn list_by_section(&self, section_id: SectionId) -> Vec<Group> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn list_by_section(&self, section_id: SectionId) -> StorageResult<Vec<Group>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM groups WHERE section_id = $1 ORDER BY name"
         ))
         .bind(section_id.as_uuid())
         .fetch_all(&self.pool)
         .await
-        .expect("query list groups by section")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_group)
-        .collect()
+        .collect())
     }
 }

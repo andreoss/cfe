@@ -419,6 +419,7 @@ async fn topic_response(
             groups
                 .find_by_id(group_id)
                 .await
+                .map_err(|_| storage_unavailable())?
                 .map(|g| g.slug().as_str().to_owned())
         }
         None => None,

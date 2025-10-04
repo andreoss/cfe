@@ -1,4 +1,4 @@
-use crate::ports::{GroupRepository, SectionRepository, StorageError};
+use crate::ports::{GroupRepository, SectionRepository, StorageError, StorageResult};
 use domain::{Group, GroupId, SectionId, Slug, Title, User};
 use time::OffsetDateTime;
 
@@ -28,18 +28,26 @@ pub async fn create_group(
         .await
         .map_err(CreateGroupError::Storage)?
         .ok_or(CreateGroupError::SectionNotFound)?;
-    if groups.find_by_slug(section.id(), &slug).await.is_some() {
+    if groups
+        .find_by_slug(section.id(), &slug)
+        .await
+        .map_err(CreateGroupError::Storage)?
+        .is_some()
+    {
         return Err(CreateGroupError::SlugTaken);
     }
     let group = Group::new(id, section.id(), name, slug);
-    groups.save(&group).await;
+    groups
+        .save(&group)
+        .await
+        .map_err(CreateGroupError::Storage)?;
     Ok(group)
 }
 
 pub async fn list_groups(
     groups: &(impl GroupRepository + ?Sized),
     section_id: SectionId,
-) -> Vec<Group> {
+) -> StorageResult<Vec<Group>> {
     groups.list_by_section(section_id).await
 }
 
@@ -84,7 +92,10 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(group.section_id(), section().id());
-        assert_eq!(groups.list_by_section(section().id()).await.len(), 1);
+        assert_eq!(
+            groups.list_by_section(section().id()).await.unwrap().len(),
+            1
+        );
     }
 
     #[tokio::test]

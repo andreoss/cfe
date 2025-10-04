@@ -366,43 +366,52 @@ impl FakeGroupRepo {
 
 #[async_trait::async_trait]
 impl GroupRepository for FakeGroupRepo {
-    async fn save(&self, group: &Group) {
+    async fn save(&self, group: &Group) -> StorageResult<()> {
         self.groups.lock().unwrap().push(group.clone());
+        Ok(())
     }
 
-    async fn update(&self, group: &Group) {
+    async fn update(&self, group: &Group) -> StorageResult<()> {
         let mut stored = self.groups.lock().unwrap();
         if let Some(existing) = stored.iter_mut().find(|g| g.id() == group.id()) {
             *existing = group.clone();
         }
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: GroupId) -> Option<Group> {
-        self.groups
+    async fn find_by_id(&self, id: GroupId) -> StorageResult<Option<Group>> {
+        Ok(self
+            .groups
             .lock()
             .unwrap()
             .iter()
             .find(|g| g.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn find_by_slug(&self, section_id: SectionId, slug: &Slug) -> Option<Group> {
-        self.groups
+    async fn find_by_slug(
+        &self,
+        section_id: SectionId,
+        slug: &Slug,
+    ) -> StorageResult<Option<Group>> {
+        Ok(self
+            .groups
             .lock()
             .unwrap()
             .iter()
             .find(|g| g.section_id() == section_id && g.slug() == slug)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_by_section(&self, section_id: SectionId) -> Vec<Group> {
-        self.groups
+    async fn list_by_section(&self, section_id: SectionId) -> StorageResult<Vec<Group>> {
+        Ok(self
+            .groups
             .lock()
             .unwrap()
             .iter()
             .filter(|g| g.section_id() == section_id)
             .cloned()
-            .collect()
+            .collect())
     }
 }
 
@@ -1559,65 +1568,72 @@ impl FakeTagRepo {
 
 #[async_trait::async_trait]
 impl TagRepository for FakeTagRepo {
-    async fn save(&self, tag: &Tag) {
+    async fn save(&self, tag: &Tag) -> StorageResult<()> {
         let mut stored = self.tags.lock().unwrap();
         stored.retain(|t| t.slug() != tag.slug());
         stored.push(tag.clone());
+        Ok(())
     }
 
-    async fn find(&self, slug: &Slug) -> Option<Tag> {
-        self.tags
+    async fn find(&self, slug: &Slug) -> StorageResult<Option<Tag>> {
+        Ok(self
+            .tags
             .lock()
             .unwrap()
             .iter()
             .find(|t| t.slug() == slug)
-            .cloned()
+            .cloned())
     }
 
-    async fn list(&self) -> Vec<Tag> {
-        self.tags.lock().unwrap().clone()
+    async fn list(&self) -> StorageResult<Vec<Tag>> {
+        Ok(self.tags.lock().unwrap().clone())
     }
 
-    async fn follow(&self, user_id: UserId, slug: &Slug) {
+    async fn follow(&self, user_id: UserId, slug: &Slug) -> StorageResult<()> {
         let mut stored = self.follows.lock().unwrap();
         if !stored.iter().any(|(u, s)| *u == user_id && s == slug) {
             stored.push((user_id, slug.clone()));
         }
+        Ok(())
     }
 
-    async fn unfollow(&self, user_id: UserId, slug: &Slug) {
+    async fn unfollow(&self, user_id: UserId, slug: &Slug) -> StorageResult<()> {
         self.follows
             .lock()
             .unwrap()
             .retain(|(u, s)| !(*u == user_id && s == slug));
+        Ok(())
     }
 
-    async fn is_following(&self, user_id: UserId, slug: &Slug) -> bool {
-        self.follows
+    async fn is_following(&self, user_id: UserId, slug: &Slug) -> StorageResult<bool> {
+        Ok(self
+            .follows
             .lock()
             .unwrap()
             .iter()
-            .any(|(u, s)| *u == user_id && s == slug)
+            .any(|(u, s)| *u == user_id && s == slug))
     }
 
-    async fn followed_by(&self, user_id: UserId) -> Vec<Slug> {
-        self.follows
+    async fn followed_by(&self, user_id: UserId) -> StorageResult<Vec<Slug>> {
+        Ok(self
+            .follows
             .lock()
             .unwrap()
             .iter()
             .filter(|(u, _)| *u == user_id)
             .map(|(_, s)| s.clone())
-            .collect()
+            .collect())
     }
 
-    async fn followers(&self, slug: &Slug) -> Vec<UserId> {
-        self.follows
+    async fn followers(&self, slug: &Slug) -> StorageResult<Vec<UserId>> {
+        Ok(self
+            .follows
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, s)| s == slug)
             .map(|(u, _)| *u)
-            .collect()
+            .collect())
     }
 }
 

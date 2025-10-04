@@ -199,6 +199,7 @@ pub async fn uncommit_topic(
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum MoveTopicError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
     GroupNotFound,
@@ -222,6 +223,7 @@ pub async fn move_topic(
     let group = groups
         .find_by_id(group_id)
         .await
+        .map_err(MoveTopicError::Storage)?
         .ok_or(MoveTopicError::GroupNotFound)?;
     if group.section_id() != topic.section_id() {
         return Err(MoveTopicError::WrongSection);
@@ -713,7 +715,7 @@ mod tests {
             Title::parse("Announcements").unwrap(),
             Slug::parse("announcements").unwrap(),
         );
-        groups.save(&group).await;
+        groups.save(&group).await.unwrap();
         let moderator = plain_user(uuid::Uuid::max()).promoted_to_moderator();
         let moved = move_topic(
             &topics,
@@ -754,7 +756,7 @@ mod tests {
             Title::parse("Elsewhere").unwrap(),
             Slug::parse("elsewhere").unwrap(),
         );
-        groups.save(&other).await;
+        groups.save(&other).await.unwrap();
         let moderator = plain_user(uuid::Uuid::max()).promoted_to_moderator();
         let result = move_topic(
             &topics,

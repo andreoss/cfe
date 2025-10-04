@@ -111,9 +111,13 @@ pub async fn rename_group(
     let group = groups
         .find_by_slug(section.id(), group_slug)
         .await
+        .map_err(GroupEditError::Storage)?
         .ok_or(GroupEditError::NotFound)?;
     let renamed = Group::from_parts(group.id(), group.section_id(), name, group.slug().clone());
-    groups.update(&renamed).await;
+    groups
+        .update(&renamed)
+        .await
+        .map_err(GroupEditError::Storage)?;
     Ok(renamed)
 }
 
@@ -307,7 +311,7 @@ mod tests {
             title("Old Name"),
             slug("a-group"),
         );
-        groups.save(&group).await;
+        groups.save(&group).await.unwrap();
         (sections, groups)
     }
 
@@ -330,6 +334,7 @@ mod tests {
             groups
                 .find_by_slug(id(1), &slug("a-group"))
                 .await
+                .unwrap()
                 .unwrap()
                 .name(),
             &title("New Name")
