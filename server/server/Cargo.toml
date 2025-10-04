@@ -6,17 +6,17 @@ edition = "2024"
 [dependencies]
 domain = { path = "../domain" }
 app = { path = "../app" }
-axum = "0.8"
-tokio = { version = "1", features = ["full"] }
-sqlx = { version = "0.8", features = ["postgres", "mysql", "runtime-tokio", "uuid", "time"] }
-uuid = { version = "1", features = ["v4", "serde"] }
-time = "0.3"
-argon2 = "0.5"
-rand = "0.8"
-async-trait = "0.1"
-serde = { version = "1", features = ["derive"] }
-tower-http = { version = "0.6", features = ["cors"] }
-axum-extra = { version = "0.10", features = ["cookie"] }
-base64 = "0.23.1"
-rusqlite = { version = "0.32.1", features = ["bundled"] }
-sha2 = "0.11.0"
+axum.workspace = true
+tokio.workspace = true
+sqlx.workspace = true
+uuid.workspace = true
+time.workspace = true
+argon2.workspace = true
+rand.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+tower-http.workspace = true
+axum-extra.workspace = true
+base64.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true

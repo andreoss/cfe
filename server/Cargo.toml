@@ -1,3 +1,20 @@
 [workspace]
 resolver = "3"
 members = ["domain", "app", "server", "client", "front"]
+
+[workspace.dependencies]
+uuid = { version = "1", features = ["v4", "serde"] }
+time = "0.3"
+async-trait = "0.1"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+axum = "0.8"
+base64 = "0.23.1"
+sqlx = { version = "0.8", features = ["postgres", "mysql", "runtime-tokio", "uuid", "time"] }
+argon2 = "0.5"
+rand = "0.8"
+tower-http = { version = "0.6", features = ["cors"] }
+axum-extra = { version = "0.10", features = ["cookie"] }
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+sha2 = "0.11.0"

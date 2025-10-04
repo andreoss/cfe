@@ -5,9 +5,9 @@ edition = "2024"
 
 [dependencies]
 domain = { path = "../domain" }
-async-trait = "0.1"
-uuid = { version = "1", features = ["v4"] }
-time = "0.3"
+async-trait.workspace = true
+uuid.workspace = true
+time.workspace = true
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt"] }
+tokio = { workspace = true, features = ["macros", "rt"] }
