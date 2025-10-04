@@ -1,8 +1,9 @@
-use crate::ports::{CommentRepository, TopicRepository, VersionRepository};
+use crate::ports::{CommentRepository, StorageError, TopicRepository, VersionRepository};
 use domain::{Change, CommentId, TopicId, Version, VersionId, VersionOf, difference};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum HistoryError {
+    Storage(StorageError),
     NotFound,
 }
 
@@ -14,6 +15,7 @@ pub async fn topic_history(
     topics
         .find_by_id(topic_id)
         .await
+        .map_err(HistoryError::Storage)?
         .ok_or(HistoryError::NotFound)?;
     Ok(versions
         .list_for(VersionOf::Topic, topic_id.as_uuid())

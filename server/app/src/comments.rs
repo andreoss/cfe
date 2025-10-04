@@ -30,6 +30,7 @@ pub async fn post_comment(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(PostCommentError::Storage)?
         .ok_or(PostCommentError::TopicNotFound)?;
     let comment_count = comments.count_roots(topic_id).await;
     let section = sections

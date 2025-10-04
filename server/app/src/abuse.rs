@@ -1,4 +1,4 @@
-use crate::ports::{AbuseRepository, Challenge, CommentRepository, TopicRepository};
+use crate::ports::{AbuseRepository, Challenge, CommentRepository, StorageError, TopicRepository};
 use domain::{
     Address, AddressBlock, BlockMode, ClientString, Deletion, PostRef, Reason, User, UserId,
 };
@@ -33,6 +33,7 @@ impl Default for Limits {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AbuseError {
+    Storage(StorageError),
     NotAuthorized,
     AddressBlocked,
     RateLimited,
@@ -132,11 +133,14 @@ pub async fn remove_posts_from_address(
     for reference in abuse.refs_from_address_since(addr, since).await {
         match reference {
             PostRef::Topic(id) => {
-                if let Some(topic) = topics.find_by_id(id).await {
+                if let Some(topic) = topics.find_by_id(id).await.map_err(AbuseError::Storage)? {
                     if topic.is_deleted() {
                         continue;
                     }
-                    topics.update(&topic.with_deletion(deletion.clone())).await;
+                    topics
+                        .update(&topic.with_deletion(deletion.clone()))
+                        .await
+                        .map_err(AbuseError::Storage)?;
                     removed += 1;
                 }
             }
@@ -649,7 +653,14 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(removed, 2);
-        assert!(topics.find_by_id(topic.id()).await.unwrap().is_deleted());
+        assert!(
+            topics
+                .find_by_id(topic.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_deleted()
+        );
         assert!(
             comments
                 .find_by_id(comment.id())
@@ -759,7 +770,14 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(removed, 0);
-        assert!(!topics.find_by_id(old.id()).await.unwrap().is_deleted());
+        assert!(
+            !topics
+                .find_by_id(old.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_deleted()
+        );
     }
 
     #[tokio::test]

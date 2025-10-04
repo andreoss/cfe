@@ -1,4 +1,4 @@
-use app::TopicRepository;
+use app::{StorageError, StorageResult, TopicRepository};
 use domain::{
     Body, Deletion, GroupId, Page, Penalty, PostScore, Reason, Revision, SectionId, Slug, TagSet,
     Title, Topic, TopicId, UserId,
@@ -120,12 +120,25 @@ pub async fn tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> TagSet {
     TagSet::parse(&tags).expect("stored tags are valid")
 }
 
-async fn replace_tags(pool: &MySqlPool, topic: &Topic) {
+async fn try_tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> StorageResult<TagSet> {
+    let rows = sqlx::query("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY position")
+        .bind(topic_id)
+        .fetch_all(pool)
+        .await
+        .map_err(StorageError::new)?;
+    let tags: Vec<String> = rows
+        .into_iter()
+        .map(|r| r.get::<String, _>("tag"))
+        .collect();
+    Ok(TagSet::parse(&tags).expect("stored tags are valid"))
+}
+
+async fn replace_tags(pool: &MySqlPool, topic: &Topic) -> StorageResult<()> {
     sqlx::query("DELETE FROM topic_tags WHERE topic_id = ?")
         .bind(topic.id().as_uuid())
         .execute(pool)
         .await
-        .expect("clear topic tags");
+        .map_err(StorageError::new)?;
     for (position, tag) in topic.tags().as_slice().iter().enumerate() {
         sqlx::query("INSERT INTO topic_tags (topic_id, tag, position) VALUES (?, ?, ?)")
             .bind(topic.id().as_uuid())
@@ -133,22 +146,23 @@ async fn replace_tags(pool: &MySqlPool, topic: &Topic) {
             .bind(position as i32)
             .execute(pool)
             .await
-            .expect("insert topic tag");
+            .map_err(StorageError::new)?;
     }
+    Ok(())
 }
 
-async fn with_tags(pool: &MySqlPool, rows: Vec<TopicRow>) -> Vec<Topic> {
+async fn try_with_tags(pool: &MySqlPool, rows: Vec<TopicRow>) -> StorageResult<Vec<Topic>> {
     let mut topics = Vec::with_capacity(rows.len());
     for row in rows {
-        let tags = tags_for(pool, row.id).await;
+        let tags = try_tags_for(pool, row.id).await?;
         topics.push(to_topic(row, tags));
     }
-    topics
+    Ok(topics)
 }
 
 #[async_trait::async_trait]
 impl TopicRepository for MySqlTopicRepository {
-    async fn all_for_archive(&self) -> Vec<Topic> {
+    async fn all_for_archive(&self) -> StorageResult<Vec<Topic>> {
         let rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {TOPIC_COLUMNS} FROM topics \
              WHERE deleted_at IS NULL AND draft = 0 AND pending = 0 \
@@ -156,8 +170,8 @@ impl TopicRepository for MySqlTopicRepository {
         ))
         .fetch_all(&self.pool)
         .await
-        .expect("query all_for_archive");
-        with_tags(&self.pool, rows).await
+        .map_err(StorageError::new)?;
+        try_with_tags(&self.pool, rows).await
     }
 
     async fn list_between(
@@ -165,7 +179,7 @@ impl TopicRepository for MySqlTopicRepository {
         from: OffsetDateTime,
         until: OffsetDateTime,
         page: Page,
-    ) -> Vec<Topic> {
+    ) -> StorageResult<Vec<Topic>> {
         let rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {TOPIC_COLUMNS} FROM topics \
              WHERE created_at >= ? AND created_at < ? \
@@ -178,11 +192,15 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_between");
-        with_tags(&self.pool, rows).await
+        .map_err(StorageError::new)?;
+        try_with_tags(&self.pool, rows).await
     }
 
-    async fn count_between(&self, from: OffsetDateTime, until: OffsetDateTime) -> u64 {
+    async fn count_between(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM topics WHERE created_at >= ? AND created_at < ? \
              AND deleted_at IS NULL AND draft = 0 AND pending = 0",
@@ -191,11 +209,11 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(until)
         .fetch_one(&self.pool)
         .await
-        .expect("count topics between");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn save(&self, topic: &Topic) {
+    async fn save(&self, topic: &Topic) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO topics (id, section_id, group_id, author_id, title, body, created_at, \
              pending, draft, sticky, off_front, resolved, minor, deletion_penalty) \
@@ -217,11 +235,11 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(stored_penalty(topic.deletion()))
         .execute(&self.pool)
         .await
-        .expect("insert topic");
-        replace_tags(&self.pool, topic).await;
+        .map_err(StorageError::new)?;
+        replace_tags(&self.pool, topic).await
     }
 
-    async fn update(&self, topic: &Topic) {
+    async fn update(&self, topic: &Topic) -> StorageResult<()> {
         sqlx::query(
             "UPDATE topics SET title = ?, body = ?, postscore = ?, pending = ?, \
              deleted_reason = ?, deleted_by = ?, deleted_at = ?, edited_by = ?, edited_at = ?, \
@@ -247,23 +265,30 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(topic.id().as_uuid())
         .execute(&self.pool)
         .await
-        .expect("update topic");
-        replace_tags(&self.pool, topic).await;
+        .map_err(StorageError::new)?;
+        replace_tags(&self.pool, topic).await
     }
 
-    async fn find_by_id(&self, id: TopicId) -> Option<Topic> {
+    async fn find_by_id(&self, id: TopicId) -> StorageResult<Option<Topic>> {
         let row = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {TOPIC_COLUMNS} FROM topics WHERE id = ?"
         ))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_id")?;
-        let tags = tags_for(&self.pool, row.id).await;
-        Some(to_topic(row, tags))
+        .map_err(StorageError::new)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let tags = try_tags_for(&self.pool, row.id).await?;
+        Ok(Some(to_topic(row, tags)))
     }
 
-    async fn list_by_section(&self, section_id: SectionId, page: Page) -> Vec<Topic> {
+    async fn list_by_section(
+        &self,
+        section_id: SectionId,
+        page: Page,
+    ) -> StorageResult<Vec<Topic>> {
         let rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {TOPIC_COLUMNS} FROM topics \
              WHERE section_id = ? AND deleted_at IS NULL \
@@ -274,22 +299,22 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_by_section");
-        with_tags(&self.pool, rows).await
+        .map_err(StorageError::new)?;
+        try_with_tags(&self.pool, rows).await
     }
 
-    async fn count_by_section(&self, section_id: SectionId) -> u64 {
+    async fn count_by_section(&self, section_id: SectionId) -> StorageResult<u64> {
         let count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM topics WHERE section_id = ? AND deleted_at IS NULL",
         )
         .bind(section_id.as_uuid())
         .fetch_one(&self.pool)
         .await
-        .expect("count topics by section");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn list_by_tag(&self, tag: &Slug, page: Page) -> Vec<Topic> {
+    async fn list_by_tag(&self, tag: &Slug, page: Page) -> StorageResult<Vec<Topic>> {
         let rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {} FROM topics t JOIN topic_tags g ON g.topic_id = t.id \
              WHERE g.tag = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC \
@@ -305,11 +330,11 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_by_tag");
-        with_tags(&self.pool, rows).await
+        .map_err(StorageError::new)?;
+        try_with_tags(&self.pool, rows).await
     }
 
-    async fn count_by_tag(&self, tag: &Slug) -> u64 {
+    async fn count_by_tag(&self, tag: &Slug) -> StorageResult<u64> {
         let count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM topics t JOIN topic_tags g ON g.topic_id = t.id \
              WHERE g.tag = ? AND t.deleted_at IS NULL",
@@ -317,7 +342,7 @@ impl TopicRepository for MySqlTopicRepository {
         .bind(tag.as_str())
         .fetch_one(&self.pool)
         .await
-        .expect("count topics by tag");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }

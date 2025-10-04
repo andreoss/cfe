@@ -25,6 +25,7 @@ fn report_error(e: ReportError) -> (StatusCode, Json<ErrorResponse>) {
         ReportError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
         ReportError::NotFound => error(StatusCode::NOT_FOUND, "report not found"),
         ReportError::AlreadyClosed => error(StatusCode::CONFLICT, "report already closed"),
+        ReportError::Storage(_) => storage_unavailable(),
     }
 }
 

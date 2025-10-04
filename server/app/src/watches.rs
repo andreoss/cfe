@@ -1,5 +1,5 @@
 use crate::paging::Paged;
-use crate::ports::{NotificationRepository, TopicRepository, WatchRepository};
+use crate::ports::{NotificationRepository, StorageError, TopicRepository, WatchRepository};
 use domain::{
     CommentId, Notification, NotificationId, NotificationKind, Page, Topic, TopicId, User, UserId,
     Watch,
@@ -8,6 +8,7 @@ use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum WatchError {
+    Storage(StorageError),
     TopicNotFound,
 }
 
@@ -21,6 +22,7 @@ pub async fn watch_topic(
     topics
         .find_by_id(topic_id)
         .await
+        .map_err(WatchError::Storage)?
         .ok_or(WatchError::TopicNotFound)?;
     watches.save(&Watch::new(user.id(), topic_id, now)).await;
     Ok(())

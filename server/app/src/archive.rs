@@ -1,5 +1,5 @@
 use crate::paging::Paged;
-use crate::ports::TopicRepository;
+use crate::ports::{StorageResult, TopicRepository};
 use domain::{Page, Topic};
 use time::{Date, Month, OffsetDateTime, Time, UtcOffset};
 
@@ -61,9 +61,11 @@ pub struct MonthCount {
     pub topics: u64,
 }
 
-pub async fn months_with_topics(topics: &(impl TopicRepository + ?Sized)) -> Vec<MonthCount> {
+pub async fn months_with_topics(
+    topics: &(impl TopicRepository + ?Sized),
+) -> StorageResult<Vec<MonthCount>> {
     let mut counted: Vec<MonthCount> = Vec::new();
-    for topic in topics.all_for_archive().await {
+    for topic in topics.all_for_archive().await? {
         let month = ArchiveMonth::of(topic.created_at());
         match counted.iter_mut().find(|c| c.month == month) {
             Some(entry) => entry.topics += 1,
@@ -71,21 +73,21 @@ pub async fn months_with_topics(topics: &(impl TopicRepository + ?Sized)) -> Vec
         }
     }
     counted.sort_by_key(|entry| std::cmp::Reverse(entry.month));
-    counted
+    Ok(counted)
 }
 
 pub async fn topics_in_month(
     topics: &(impl TopicRepository + ?Sized),
     month: ArchiveMonth,
     page: Page,
-) -> Paged<Topic> {
+) -> StorageResult<Paged<Topic>> {
     let found = topics
         .list_between(month.starts_at(), month.ends_before(), page)
-        .await;
+        .await?;
     let total = topics
         .count_between(month.starts_at(), month.ends_before())
-        .await;
-    Paged::new(found, page, total)
+        .await?;
+    Ok(Paged::new(found, page, total))
 }
 
 #[cfg(test)]
@@ -150,10 +152,10 @@ mod tests {
     #[tokio::test]
     async fn months_are_listed_newest_first_with_their_counts() {
         let repo = FakeTopicRepo::new();
-        repo.save(&topic(1, at(2024, 6, 2))).await;
-        repo.save(&topic(2, at(2024, 6, 20))).await;
-        repo.save(&topic(3, at(2024, 5, 9))).await;
-        let months = months_with_topics(&repo).await;
+        repo.save(&topic(1, at(2024, 6, 2))).await.unwrap();
+        repo.save(&topic(2, at(2024, 6, 20))).await.unwrap();
+        repo.save(&topic(3, at(2024, 5, 9))).await.unwrap();
+        let months = months_with_topics(&repo).await.unwrap();
         assert_eq!(
             months,
             vec![
@@ -172,21 +174,26 @@ mod tests {
     #[tokio::test]
     async fn a_month_nobody_posted_in_is_not_listed() {
         let repo = FakeTopicRepo::new();
-        repo.save(&topic(1, at(2024, 6, 2))).await;
-        let months = months_with_topics(&repo).await;
+        repo.save(&topic(1, at(2024, 6, 2))).await.unwrap();
+        let months = months_with_topics(&repo).await.unwrap();
         assert_eq!(months.len(), 1);
     }
 
     #[tokio::test]
     async fn only_what_was_published_is_archived() {
         let repo = FakeTopicRepo::new();
-        repo.save(&topic(1, at(2024, 6, 2))).await;
+        repo.save(&topic(1, at(2024, 6, 2))).await.unwrap();
         repo.save(&topic(2, at(2024, 6, 3)).with_pending(true))
-            .await;
-        repo.save(&topic(3, at(2024, 6, 4)).with_draft(true)).await;
-        let months = months_with_topics(&repo).await;
+            .await
+            .unwrap();
+        repo.save(&topic(3, at(2024, 6, 4)).with_draft(true))
+            .await
+            .unwrap();
+        let months = months_with_topics(&repo).await.unwrap();
         assert_eq!(months[0].topics, 1);
-        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first()).await;
+        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(june.items.len(), 1);
         assert_eq!(june.total, 1);
     }
@@ -194,12 +201,15 @@ mod tests {
     #[tokio::test]
     async fn a_month_lists_only_what_was_posted_in_it() {
         let repo = FakeTopicRepo::new();
-        repo.save(&topic(1, at(2024, 6, 1))).await;
+        repo.save(&topic(1, at(2024, 6, 1))).await.unwrap();
         repo.save(&topic(2, at(2024, 6, 30) + Duration::hours(23)))
-            .await;
-        repo.save(&topic(3, at(2024, 7, 1))).await;
-        repo.save(&topic(4, at(2024, 5, 31))).await;
-        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first()).await;
+            .await
+            .unwrap();
+        repo.save(&topic(3, at(2024, 7, 1))).await.unwrap();
+        repo.save(&topic(4, at(2024, 5, 31))).await.unwrap();
+        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(june.items.len(), 2);
         assert_eq!(june.total, 2);
     }
@@ -207,9 +217,11 @@ mod tests {
     #[tokio::test]
     async fn the_first_moment_of_a_month_belongs_to_it_and_the_last_does_not() {
         let repo = FakeTopicRepo::new();
-        repo.save(&topic(1, at(2024, 6, 1))).await;
-        repo.save(&topic(2, at(2024, 7, 1))).await;
-        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first()).await;
+        repo.save(&topic(1, at(2024, 6, 1))).await.unwrap();
+        repo.save(&topic(2, at(2024, 7, 1))).await.unwrap();
+        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(june.items.len(), 1);
         assert_eq!(june.items[0].id(), TopicId::new(uuid::Uuid::from_u128(1)));
     }
@@ -217,20 +229,24 @@ mod tests {
     #[tokio::test]
     async fn the_count_and_the_listing_agree() {
         let repo = FakeTopicRepo::new();
-        repo.save(&topic(1, at(2024, 6, 2))).await;
+        repo.save(&topic(1, at(2024, 6, 2))).await.unwrap();
         repo.save(&topic(2, at(2024, 6, 3)).with_pending(true))
-            .await;
-        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first()).await;
+            .await
+            .unwrap();
+        let june = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(june.total as usize, june.items.len());
-        let months = months_with_topics(&repo).await;
+        let months = months_with_topics(&repo).await.unwrap();
         assert_eq!(months[0].topics, june.total);
     }
 
     #[tokio::test]
     async fn a_month_with_nothing_in_it_is_empty_rather_than_an_error() {
         let repo = FakeTopicRepo::new();
-        let empty =
-            topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first()).await;
+        let empty = topics_in_month(&repo, ArchiveMonth::new(2024, 6).unwrap(), Page::first())
+            .await
+            .unwrap();
         assert!(empty.items.is_empty());
         assert_eq!(empty.total, 0);
     }

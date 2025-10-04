@@ -1,5 +1,5 @@
 use crate::sqlite::conn::Db;
-use app::TopicRepository;
+use app::{StorageError, StorageResult, TopicRepository};
 use domain::{
     Body, Deletion, GroupId, Page, Penalty, PostScore, Reason, Revision, SectionId, Slug, TagSet,
     Title, Topic, TopicId, UserId,
@@ -245,7 +245,26 @@ pub async fn tags_for(db: &Db, topic_id: uuid::Uuid) -> TagSet {
     TagSet::parse(&tags).expect("stored tags are valid")
 }
 
-async fn replace_tags(db: &Db, topic: &Topic) {
+pub async fn try_tags_for(db: &Db, topic_id: uuid::Uuid) -> StorageResult<TagSet> {
+    let tags: Vec<String> = db
+        .try_call(move |conn| {
+            let mut stmt = conn
+                .prepare("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY position")
+                .map_err(StorageError::new)?;
+            let mapped = stmt
+                .query_map([uuid_value(topic_id)], |row| row.get::<_, String>(0))
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for tag in mapped {
+                out.push(tag.map_err(StorageError::new)?);
+            }
+            Ok(out)
+        })
+        .await?;
+    Ok(TagSet::parse(&tags).expect("stored tags are valid"))
+}
+
+async fn replace_tags(db: &Db, topic: &Topic) -> StorageResult<()> {
     let id = topic.id().as_uuid();
     let tags: Vec<String> = topic
         .tags()
@@ -253,21 +272,22 @@ async fn replace_tags(db: &Db, topic: &Topic) {
         .iter()
         .map(|t| t.as_str().to_owned())
         .collect();
-    db.call(move |conn| {
+    db.try_call(move |conn| {
         conn.execute(
             "DELETE FROM topic_tags WHERE topic_id = ?",
             [uuid_value(id)],
         )
-        .expect("clear tags");
+        .map_err(StorageError::new)?;
         for (position, tag) in tags.iter().enumerate() {
             conn.execute(
                 "INSERT INTO topic_tags (topic_id, tag, position) VALUES (?, ?, ?)",
                 rusqlite::params![uuid_value(id), tag.clone(), position as i32],
             )
-            .expect("insert tag");
+            .map_err(StorageError::new)?;
         }
+        Ok(())
     })
-    .await;
+    .await
 }
 
 pub async fn load_topics(db: &Db, sql: String, params: Vec<Value>) -> Vec<Topic> {
@@ -290,10 +310,34 @@ pub async fn load_topics(db: &Db, sql: String, params: Vec<Value>) -> Vec<Topic>
     topics
 }
 
+async fn try_load_topics(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<Topic>> {
+    let rows: Vec<TopicRow> = db
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
+            let mapped = stmt
+                .query_map(rusqlite::params_from_iter(params.iter()), |row| {
+                    Ok(topic_row(row))
+                })
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
+        })
+        .await?;
+    let mut topics = Vec::with_capacity(rows.len());
+    for row in rows {
+        let tags = try_tags_for(db, row.id).await?;
+        topics.push(to_topic(row, tags));
+    }
+    Ok(topics)
+}
+
 #[async_trait::async_trait]
 impl TopicRepository for SqliteTopicRepository {
-    async fn all_for_archive(&self) -> Vec<Topic> {
-        load_topics(
+    async fn all_for_archive(&self) -> StorageResult<Vec<Topic>> {
+        try_load_topics(
             &self.db,
             format!(
                 "SELECT {TOPIC_COLUMNS} FROM topics \
@@ -310,8 +354,8 @@ impl TopicRepository for SqliteTopicRepository {
         from: OffsetDateTime,
         until: OffsetDateTime,
         page: Page,
-    ) -> Vec<Topic> {
-        load_topics(
+    ) -> StorageResult<Vec<Topic>> {
+        try_load_topics(
             &self.db,
             format!(
                 "SELECT {TOPIC_COLUMNS} FROM topics \
@@ -329,8 +373,12 @@ impl TopicRepository for SqliteTopicRepository {
         .await
     }
 
-    async fn count_between(&self, from: OffsetDateTime, until: OffsetDateTime) -> u64 {
-        count(
+    async fn count_between(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM topics WHERE created_at >= ? AND created_at < ? \
              AND deleted_at IS NULL AND draft = FALSE AND pending = FALSE",
@@ -339,7 +387,7 @@ impl TopicRepository for SqliteTopicRepository {
         .await
     }
 
-    async fn save(&self, topic: &Topic) {
+    async fn save(&self, topic: &Topic) -> StorageResult<()> {
         let params = vec![
             uuid_value(topic.id().as_uuid()),
             uuid_value(topic.section_id().as_uuid()),
@@ -357,18 +405,18 @@ impl TopicRepository for SqliteTopicRepository {
             penalty_value(topic.deletion()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO topics (id, section_id, author_id, title, body, created_at, \
                  group_id, pending, draft, sticky, off_front, resolved, minor, \
                  deletion_penalty) \
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 params,
             )
-            .await;
-        replace_tags(&self.db, topic).await;
+            .await?;
+        replace_tags(&self.db, topic).await
     }
 
-    async fn update(&self, topic: &Topic) {
+    async fn update(&self, topic: &Topic) -> StorageResult<()> {
         let params = vec![
             Value::Text(topic.title().as_str().to_owned()),
             Value::Text(topic.body().as_str().to_owned()),
@@ -389,29 +437,34 @@ impl TopicRepository for SqliteTopicRepository {
             uuid_value(topic.id().as_uuid()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE topics SET title = ?, body = ?, postscore = ?, deleted_reason = ?, \
                  deleted_by = ?, deleted_at = ?, edited_by = ?, edited_at = ?, group_id = ?, \
                  pending = ?, draft = ?, sticky = ?, off_front = ?, resolved = ?, minor = ?, \
                  deletion_penalty = ? WHERE id = ?",
                 params,
             )
-            .await;
-        replace_tags(&self.db, topic).await;
+            .await?;
+        replace_tags(&self.db, topic).await
     }
 
-    async fn find_by_id(&self, id: TopicId) -> Option<Topic> {
-        let found = load_topics(
+    async fn find_by_id(&self, id: TopicId) -> StorageResult<Option<Topic>> {
+        Ok(try_load_topics(
             &self.db,
             format!("SELECT {TOPIC_COLUMNS} FROM topics WHERE id = ?"),
             vec![uuid_value(id.as_uuid())],
         )
-        .await;
-        found.into_iter().next()
+        .await?
+        .into_iter()
+        .next())
     }
 
-    async fn list_by_section(&self, section_id: SectionId, page: Page) -> Vec<Topic> {
-        load_topics(
+    async fn list_by_section(
+        &self,
+        section_id: SectionId,
+        page: Page,
+    ) -> StorageResult<Vec<Topic>> {
+        try_load_topics(
             &self.db,
             format!(
                 "SELECT {TOPIC_COLUMNS} FROM topics \
@@ -427,8 +480,8 @@ impl TopicRepository for SqliteTopicRepository {
         .await
     }
 
-    async fn count_by_section(&self, section_id: SectionId) -> u64 {
-        count(
+    async fn count_by_section(&self, section_id: SectionId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM topics WHERE section_id = ? AND deleted_at IS NULL",
             vec![uuid_value(section_id.as_uuid())],
@@ -436,9 +489,9 @@ impl TopicRepository for SqliteTopicRepository {
         .await
     }
 
-    async fn list_by_tag(&self, tag: &Slug, page: Page) -> Vec<Topic> {
+    async fn list_by_tag(&self, tag: &Slug, page: Page) -> StorageResult<Vec<Topic>> {
         let columns = tagged_columns();
-        load_topics(
+        try_load_topics(
             &self.db,
             format!(
                 "SELECT {columns} FROM topics t JOIN topic_tags g ON g.topic_id = t.id \
@@ -454,8 +507,8 @@ impl TopicRepository for SqliteTopicRepository {
         .await
     }
 
-    async fn count_by_tag(&self, tag: &Slug) -> u64 {
-        count(
+    async fn count_by_tag(&self, tag: &Slug) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM topics t JOIN topic_tags g ON g.topic_id = t.id \
              WHERE g.tag = ? AND t.deleted_at IS NULL",

@@ -248,14 +248,15 @@ impl FakeTopicRepo {
 
 #[async_trait::async_trait]
 impl TopicRepository for FakeTopicRepo {
-    async fn all_for_archive(&self) -> Vec<Topic> {
-        self.topics
+    async fn all_for_archive(&self) -> StorageResult<Vec<Topic>> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
             .filter(|t| is_archived(t))
             .cloned()
-            .collect()
+            .collect())
     }
 
     async fn list_between(
@@ -263,7 +264,7 @@ impl TopicRepository for FakeTopicRepo {
         from: OffsetDateTime,
         until: OffsetDateTime,
         page: Page,
-    ) -> Vec<Topic> {
+    ) -> StorageResult<Vec<Topic>> {
         let mut found: Vec<Topic> = self
             .topics
             .lock()
@@ -273,37 +274,49 @@ impl TopicRepository for FakeTopicRepo {
             .cloned()
             .collect();
         found.sort_by_key(|t| std::cmp::Reverse(t.created_at()));
-        found
+        Ok(found
             .into_iter()
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
-            .collect()
+            .collect())
     }
 
-    async fn count_between(&self, from: OffsetDateTime, until: OffsetDateTime) -> u64 {
-        self.topics
+    async fn count_between(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
             .filter(|t| is_archived(t) && t.created_at() >= from && t.created_at() < until)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn save(&self, topic: &Topic) {
+    async fn save(&self, topic: &Topic) -> StorageResult<()> {
         self.topics.lock().unwrap().push(topic.clone());
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: TopicId) -> Option<Topic> {
-        self.topics
+    async fn find_by_id(&self, id: TopicId) -> StorageResult<Option<Topic>> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
             .find(|t| t.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_by_section(&self, section_id: SectionId, page: Page) -> Vec<Topic> {
-        self.topics
+    async fn list_by_section(
+        &self,
+        section_id: SectionId,
+        page: Page,
+    ) -> StorageResult<Vec<Topic>> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
@@ -311,20 +324,22 @@ impl TopicRepository for FakeTopicRepo {
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_by_section(&self, section_id: SectionId) -> u64 {
-        self.topics
+    async fn count_by_section(&self, section_id: SectionId) -> StorageResult<u64> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
             .filter(|t| t.section_id() == section_id)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn list_by_tag(&self, tag: &Slug, page: Page) -> Vec<Topic> {
-        self.topics
+    async fn list_by_tag(&self, tag: &Slug, page: Page) -> StorageResult<Vec<Topic>> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
@@ -332,23 +347,25 @@ impl TopicRepository for FakeTopicRepo {
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_by_tag(&self, tag: &Slug) -> u64 {
-        self.topics
+    async fn count_by_tag(&self, tag: &Slug) -> StorageResult<u64> {
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
             .filter(|t| t.tags().contains(tag))
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn update(&self, topic: &Topic) {
+    async fn update(&self, topic: &Topic) -> StorageResult<()> {
         let mut topics = self.topics.lock().unwrap();
         if let Some(existing) = topics.iter_mut().find(|t| t.id() == topic.id()) {
             *existing = topic.clone();
         }
+        Ok(())
     }
 }
 

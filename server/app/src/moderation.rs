@@ -1,16 +1,18 @@
-use crate::ports::{CommentRepository, TopicRepository, UserRepository};
+use crate::ports::{CommentRepository, StorageError, TopicRepository, UserRepository};
 use crate::reputation;
 use domain::{Comment, CommentId, Deletion, Penalty, Reason, Topic, TopicId, User};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeleteError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RestoreError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
     NotDeleted,
@@ -31,10 +33,14 @@ pub async fn delete_topic(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(DeleteError::Storage)?
         .ok_or(DeleteError::NotFound)?;
     let deletion = Deletion::new(moderator.id(), reason, penalty, now);
     let deleted = topic.with_deletion(deletion);
-    topics.update(&deleted).await;
+    topics
+        .update(&deleted)
+        .await
+        .map_err(DeleteError::Storage)?;
     reputation::apply_deletion(users, deleted.author_id(), penalty).await;
     Ok(deleted)
 }
@@ -74,10 +80,14 @@ pub async fn restore_topic(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(RestoreError::Storage)?
         .ok_or(RestoreError::NotFound)?;
     let deletion = topic.deletion().ok_or(RestoreError::NotDeleted)?.clone();
     let restored = topic.restored();
-    topics.update(&restored).await;
+    topics
+        .update(&restored)
+        .await
+        .map_err(RestoreError::Storage)?;
     reputation::give_back(users, restored.author_id(), deletion.penalty()).await;
     Ok(restored)
 }

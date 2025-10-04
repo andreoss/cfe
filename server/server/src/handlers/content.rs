@@ -158,11 +158,13 @@ pub struct ArchiveMonthResponse {
 
 pub async fn list_archive_handler(
     State(state): State<AppState>,
-) -> Json<Vec<ArchiveMonthResponse>> {
+) -> Result<Json<Vec<ArchiveMonthResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let topics = state.backend.topics();
-    Json(
-        months_with_topics(&*topics)
-            .await
+    let months = months_with_topics(&*topics)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(Json(
+        months
             .into_iter()
             .map(|c| ArchiveMonthResponse {
                 year: c.month.year,
@@ -170,7 +172,7 @@ pub async fn list_archive_handler(
                 topics: c.topics,
             })
             .collect(),
-    )
+    ))
 }
 
 pub async fn list_archive_month_handler(
@@ -182,7 +184,9 @@ pub async fn list_archive_month_handler(
         .map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "no such month"))?;
     let page = to_page(&params)?;
     let topics = state.backend.topics();
-    let list = topics_in_month(&*topics, month, page).await;
+    let list = topics_in_month(&*topics, month, page)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let mut responses = Vec::with_capacity(list.items.len());
     for topic in &list.items {
         responses.push(topic_response(&state, topic).await?.0);
@@ -275,6 +279,7 @@ pub async fn topic_difference_handler(
     let topic = topics
         .find_by_id(TopicId::new(id))
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "topic not found"))?;
     let versions = state.backend.versions();
     let changes = what_changed(
@@ -406,7 +411,10 @@ pub async fn create_topic_handler(
     })?;
     let topic = if body.draft {
         let draft = topic.with_draft(true);
-        topics.update(&draft).await;
+        topics
+            .update(&draft)
+            .await
+            .map_err(|_| storage_unavailable())?;
         draft
     } else {
         topic
@@ -434,6 +442,7 @@ pub async fn get_topic_handler(
     let topics = state.backend.topics();
     let topic = get_topic(&*topics, topic_id, app::Visibility::of(current.as_ref()))
         .await
+        .map_err(|_| storage_unavailable())?
         .filter(|t| app::visible_to(t, current.as_ref()))
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "topic not found"))?;
     topic_response(&state, &topic).await
@@ -459,11 +468,11 @@ pub struct SynonymRequest {
 
 fn tag_error(e: app::TagError) -> (StatusCode, Json<ErrorResponse>) {
     match e {
+        app::TagError::Storage(_) => storage_unavailable(),
         app::TagError::NotAuthorized => error(StatusCode::FORBIDDEN, "not authorized"),
         app::TagError::MeansItself => {
             error(StatusCode::UNPROCESSABLE_ENTITY, "a tag cannot mean itself")
         }
-        app::TagError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -571,11 +580,13 @@ pub async fn followed_tags_handler(
     CurrentUser(current): CurrentUser,
 ) -> Result<Json<Vec<String>>, (StatusCode, Json<ErrorResponse>)> {
     let tags = state.backend.tags();
-    let slugs = followed_tags(&*tags, &current)
-        .await
-        .map_err(|_| storage_unavailable())?;
     Ok(Json(
-        slugs.into_iter().map(|s| s.as_str().to_owned()).collect(),
+        followed_tags(&*tags, &current)
+            .await
+            .map_err(|_| storage_unavailable())?
+            .into_iter()
+            .map(|s| s.as_str().to_owned())
+            .collect(),
     ))
 }
 
@@ -691,6 +702,7 @@ pub async fn commit_topic_handler(
         .map_err(|e| match e {
             CommitTopicError::NotFound => error(StatusCode::NOT_FOUND, "topic not found"),
             CommitTopicError::NotAuthorized => error(StatusCode::FORBIDDEN, "not a moderator"),
+            CommitTopicError::Storage(_) => storage_unavailable(),
         })?;
     topic_response(&state, &topic).await
 }
@@ -706,6 +718,7 @@ pub async fn uncommit_topic_handler(
         .map_err(|e| match e {
             CommitTopicError::NotFound => error(StatusCode::NOT_FOUND, "topic not found"),
             CommitTopicError::NotAuthorized => error(StatusCode::FORBIDDEN, "not a moderator"),
+            CommitTopicError::Storage(_) => storage_unavailable(),
         })?;
     topic_response(&state, &topic).await
 }
@@ -723,6 +736,7 @@ pub async fn move_topic_handler(
     let topic = topics
         .find_by_id(domain::TopicId::new(id))
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "topic not found"))?;
     let group = groups
         .find_by_slug(topic.section_id(), &group_slug)

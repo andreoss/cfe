@@ -30,6 +30,7 @@ async fn notification_response(
     let topic = topics
         .find_by_id(notification.topic_id())
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "topic missing"))?;
     let created_at = notification
         .created_at()
@@ -113,6 +114,7 @@ pub async fn add_bookmark_handler(
     .await
     .map_err(|e| match e {
         BookmarkError::TopicNotFound => error(StatusCode::NOT_FOUND, "topic not found"),
+        BookmarkError::Storage(_) => storage_unavailable(),
     })?;
     Ok(Json(BookmarkStateResponse { bookmarked: true }))
 }
@@ -176,6 +178,7 @@ pub async fn watch_topic_handler(
     .await
     .map_err(|e| match e {
         WatchError::TopicNotFound => error(StatusCode::NOT_FOUND, "topic not found"),
+        WatchError::Storage(_) => storage_unavailable(),
     })?;
     Ok(Json(WatchStateResponse { watching: true }))
 }

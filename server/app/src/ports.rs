@@ -57,21 +57,26 @@ pub trait TagRepository {
 
 #[async_trait::async_trait]
 pub trait TopicRepository {
-    async fn all_for_archive(&self) -> Vec<Topic>;
+    async fn all_for_archive(&self) -> StorageResult<Vec<Topic>>;
     async fn list_between(
         &self,
         from: OffsetDateTime,
         until: OffsetDateTime,
         page: Page,
-    ) -> Vec<Topic>;
-    async fn count_between(&self, from: OffsetDateTime, until: OffsetDateTime) -> u64;
-    async fn save(&self, topic: &Topic);
-    async fn update(&self, topic: &Topic);
-    async fn find_by_id(&self, id: TopicId) -> Option<Topic>;
-    async fn list_by_section(&self, section_id: SectionId, page: Page) -> Vec<Topic>;
-    async fn count_by_section(&self, section_id: SectionId) -> u64;
-    async fn list_by_tag(&self, tag: &Slug, page: Page) -> Vec<Topic>;
-    async fn count_by_tag(&self, tag: &Slug) -> u64;
+    ) -> StorageResult<Vec<Topic>>;
+    async fn count_between(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StorageResult<u64>;
+    async fn save(&self, topic: &Topic) -> StorageResult<()>;
+    async fn update(&self, topic: &Topic) -> StorageResult<()>;
+    async fn find_by_id(&self, id: TopicId) -> StorageResult<Option<Topic>>;
+    async fn list_by_section(&self, section_id: SectionId, page: Page)
+    -> StorageResult<Vec<Topic>>;
+    async fn count_by_section(&self, section_id: SectionId) -> StorageResult<u64>;
+    async fn list_by_tag(&self, tag: &Slug, page: Page) -> StorageResult<Vec<Topic>>;
+    async fn count_by_tag(&self, tag: &Slug) -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]

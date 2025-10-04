@@ -309,6 +309,7 @@ fn edit_error(e: EditError) -> (StatusCode, Json<ErrorResponse>) {
         EditError::NotFound => error(StatusCode::NOT_FOUND, "not found"),
         EditError::NotAuthorized => error(StatusCode::FORBIDDEN, "not the author"),
         EditError::Deleted => error(StatusCode::CONFLICT, "removed content cannot be edited"),
+        EditError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -373,6 +374,7 @@ fn abuse_error(e: AbuseError) -> (StatusCode, Json<ErrorResponse>) {
         AbuseError::ChallengeRequired => {
             error(StatusCode::PRECONDITION_REQUIRED, "challenge required")
         }
+        AbuseError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -484,6 +486,7 @@ fn restore_error(e: RestoreError) -> (StatusCode, Json<ErrorResponse>) {
         RestoreError::NotFound => error(StatusCode::NOT_FOUND, "not found"),
         RestoreError::NotAuthorized => error(StatusCode::FORBIDDEN, "not authorized"),
         RestoreError::NotDeleted => error(StatusCode::UNPROCESSABLE_ENTITY, "not deleted"),
+        RestoreError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -598,6 +601,74 @@ mod away_tests {
         inner: crate::sqlite::SqliteBackend,
     }
 
+    struct AwayTopics;
+
+    #[async_trait::async_trait]
+    impl app::TopicRepository for AwayTopics {
+        async fn all_for_archive(&self) -> app::StorageResult<Vec<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_between(
+            &self,
+            _from: time::OffsetDateTime,
+            _until: time::OffsetDateTime,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_between(
+            &self,
+            _from: time::OffsetDateTime,
+            _until: time::OffsetDateTime,
+        ) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn save(&self, _topic: &domain::Topic) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn update(&self, _topic: &domain::Topic) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_id(
+            &self,
+            _id: domain::TopicId,
+        ) -> app::StorageResult<Option<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_by_section(
+            &self,
+            _section_id: domain::SectionId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_by_section(
+            &self,
+            _section_id: domain::SectionId,
+        ) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_by_tag(
+            &self,
+            _tag: &domain::Slug,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_by_tag(&self, _tag: &domain::Slug) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
     struct AwaySections;
 
     #[async_trait::async_trait]
@@ -637,7 +708,7 @@ mod away_tests {
         }
 
         fn topics(&self) -> Arc<dyn app::TopicRepository + Send + Sync> {
-            self.inner.topics()
+            Arc::new(AwayTopics)
         }
 
         fn groups(&self) -> Arc<dyn app::GroupRepository + Send + Sync> {
@@ -733,6 +804,52 @@ mod away_tests {
         let app = Router::new().route("/api/sections", get(list_sections_handler));
         let request = Request::builder()
             .uri("/api/sections")
+            .header("content-type", "application/json")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.with_state(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_topic_query_against_unreachable_storage_answers_503() {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        let state = AppState {
+            backend: Arc::new(AwayBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        };
+        let app = Router::new().route("/api/topics/{id}", get(get_topic_handler));
+        let request = Request::builder()
+            .uri("/api/topics/6f1e4a3c-0000-4000-8000-000000000001")
+            .header("content-type", "application/json")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.with_state(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn an_archive_query_against_unreachable_storage_answers_503() {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        let state = AppState {
+            backend: Arc::new(AwayBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        };
+        let app = Router::new().route("/api/archive", get(list_archive_handler));
+        let request = Request::builder()
+            .uri("/api/archive")
             .header("content-type", "application/json")
             .body(Body::empty())
             .unwrap();

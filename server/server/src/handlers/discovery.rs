@@ -64,8 +64,9 @@ pub async fn tag_feed_handler(
     let tag =
         Slug::parse(&tag).map_err(|_| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid tag"))?;
     let topics = state.backend.topics();
-    let mut list =
-        list_topics_by_tag(&*topics, &tag, feed_page(), app::Visibility::anonymous()).await;
+    let mut list = list_topics_by_tag(&*topics, &tag, feed_page(), app::Visibility::anonymous())
+        .await
+        .map_err(|_| storage_unavailable())?;
     list.items.retain(|t| app::visible_to(t, None));
     let entries = feed_entries(&state, &list.items).await;
     Ok(feed_response(

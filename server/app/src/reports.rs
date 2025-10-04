@@ -1,5 +1,7 @@
 use crate::paging::Paged;
-use crate::ports::{CommentRepository, ReportRepository, TopicRepository, UserRepository};
+use crate::ports::{
+    CommentRepository, ReportRepository, StorageError, TopicRepository, UserRepository,
+};
 use domain::{
     CommentId, Page, Reason, Report, ReportId, ReportKind, ReportTarget, TopicId, User, UserId,
 };
@@ -10,6 +12,7 @@ pub const REPORT_WINDOW: Duration = Duration::hours(1);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReportError {
+    Storage(StorageError),
     TargetNotFound,
     AlreadyReported,
     TooMany,
@@ -45,6 +48,7 @@ pub async fn report_content(
             topics
                 .find_by_id(topic_id)
                 .await
+                .map_err(ReportError::Storage)?
                 .ok_or(ReportError::TargetNotFound)?;
             ReportTarget::Topic(topic_id)
         }

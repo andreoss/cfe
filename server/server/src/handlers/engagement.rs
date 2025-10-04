@@ -56,6 +56,7 @@ async fn reaction_target(
             let topic = topics
                 .find_by_id(TopicId::new(topic_id))
                 .await
+                .map_err(|_| storage_unavailable())?
                 .ok_or_else(|| error(StatusCode::NOT_FOUND, "topic not found"))?;
             Ok((ReactionTarget::Topic(topic.id()), topic.author_id()))
         }
@@ -265,6 +266,7 @@ pub async fn create_poll_handler(
         CreatePollError::Invalid(_) => {
             error(StatusCode::UNPROCESSABLE_ENTITY, "invalid option count")
         }
+        CreatePollError::Storage(_) => storage_unavailable(),
     })?;
     let results = poll_results(&*polls, Some(current.id()), TopicId::new(id))
         .await

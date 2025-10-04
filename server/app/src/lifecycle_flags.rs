@@ -1,8 +1,9 @@
-use crate::ports::TopicRepository;
+use crate::ports::{StorageError, TopicRepository};
 use domain::{Topic, TopicId, User};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FlagError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
 }
@@ -11,7 +12,11 @@ async fn find(
     topics: &(impl TopicRepository + ?Sized),
     topic_id: TopicId,
 ) -> Result<Topic, FlagError> {
-    topics.find_by_id(topic_id).await.ok_or(FlagError::NotFound)
+    topics
+        .find_by_id(topic_id)
+        .await
+        .map_err(FlagError::Storage)?
+        .ok_or(FlagError::NotFound)
 }
 
 pub async fn publish_draft(
@@ -24,7 +29,10 @@ pub async fn publish_draft(
         return Err(FlagError::NotAuthorized);
     }
     let published = topic.with_draft(false);
-    topics.update(&published).await;
+    topics
+        .update(&published)
+        .await
+        .map_err(FlagError::Storage)?;
     Ok(published)
 }
 
@@ -39,7 +47,7 @@ pub async fn set_sticky(
     }
     let topic = find(topics, topic_id).await?;
     let updated = topic.with_sticky(sticky);
-    topics.update(&updated).await;
+    topics.update(&updated).await.map_err(FlagError::Storage)?;
     Ok(updated)
 }
 
@@ -54,7 +62,7 @@ pub async fn set_off_front(
     }
     let topic = find(topics, topic_id).await?;
     let updated = topic.with_off_front(off_front);
-    topics.update(&updated).await;
+    topics.update(&updated).await.map_err(FlagError::Storage)?;
     Ok(updated)
 }
 
@@ -69,7 +77,7 @@ pub async fn set_resolved(
         return Err(FlagError::NotAuthorized);
     }
     let updated = topic.with_resolved(resolved);
-    topics.update(&updated).await;
+    topics.update(&updated).await.map_err(FlagError::Storage)?;
     Ok(updated)
 }
 
@@ -127,7 +135,14 @@ mod tests {
         let topics = FakeTopicRepo::with(draft.clone());
         let published = publish_draft(&topics, &author, draft.id()).await.unwrap();
         assert!(!published.is_draft());
-        assert!(!topics.find_by_id(draft.id()).await.unwrap().is_draft());
+        assert!(
+            !topics
+                .find_by_id(draft.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_draft()
+        );
     }
 
     #[tokio::test]

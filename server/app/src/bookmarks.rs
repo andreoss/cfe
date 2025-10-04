@@ -1,10 +1,11 @@
 use crate::paging::Paged;
-use crate::ports::{BookmarkRepository, TopicRepository};
+use crate::ports::{BookmarkRepository, StorageError, TopicRepository};
 use domain::{Bookmark, Page, Topic, TopicId, UserId};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum BookmarkError {
+    Storage(StorageError),
     TopicNotFound,
 }
 
@@ -18,6 +19,7 @@ pub async fn add_bookmark(
     topics
         .find_by_id(topic_id)
         .await
+        .map_err(BookmarkError::Storage)?
         .ok_or(BookmarkError::TopicNotFound)?;
     bookmarks.save(&Bookmark::new(user_id, topic_id, now)).await;
     Ok(())

@@ -1,9 +1,10 @@
-use crate::ports::{PollRepository, TopicRepository};
+use crate::ports::{PollRepository, StorageError, TopicRepository};
 use domain::{Poll, PollError, PollId, PollOption, PollOptionId, Question, TopicId, User, Vote};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CreatePollError {
+    Storage(StorageError),
     TopicNotFound,
     NotTheAuthor,
     AlreadyExists,
@@ -35,6 +36,7 @@ pub async fn create_poll(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(CreatePollError::Storage)?
         .ok_or(CreatePollError::TopicNotFound)?;
     if topic.author_id() != author.id() {
         return Err(CreatePollError::NotTheAuthor);

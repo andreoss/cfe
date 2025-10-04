@@ -1,4 +1,4 @@
-use app::TopicRepository;
+use app::{StorageError, StorageResult, TopicRepository};
 use domain::{
     Body, Deletion, GroupId, Page, Penalty, PostScore, Reason, Revision, SectionId, TagSet, Title,
     Topic, TopicId, UserId,
@@ -115,18 +115,18 @@ fn tag_strings(topic: &Topic) -> Vec<String> {
 
 #[async_trait::async_trait]
 impl TopicRepository for PgTopicRepository {
-    async fn all_for_archive(&self) -> Vec<Topic> {
-        sqlx::query_as::<_, TopicRow>(&format!(
+    async fn all_for_archive(&self) -> StorageResult<Vec<Topic>> {
+        Ok(sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM topics \
              WHERE deleted_at IS NULL AND draft = FALSE AND pending = FALSE \
              ORDER BY created_at DESC"
         ))
         .fetch_all(&self.pool)
         .await
-        .expect("query all_for_archive")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_topic)
-        .collect()
+        .collect())
     }
 
     async fn list_between(
@@ -134,8 +134,8 @@ impl TopicRepository for PgTopicRepository {
         from: OffsetDateTime,
         until: OffsetDateTime,
         page: Page,
-    ) -> Vec<Topic> {
-        sqlx::query_as::<_, TopicRow>(&format!(
+    ) -> StorageResult<Vec<Topic>> {
+        Ok(sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM topics \
              WHERE created_at >= $1 AND created_at < $2 \
              AND deleted_at IS NULL AND draft = FALSE AND pending = FALSE \
@@ -147,13 +147,17 @@ impl TopicRepository for PgTopicRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_between")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_topic)
-        .collect()
+        .collect())
     }
 
-    async fn count_between(&self, from: OffsetDateTime, until: OffsetDateTime) -> u64 {
+    async fn count_between(
+        &self,
+        from: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM topics WHERE created_at >= $1 AND created_at < $2 \
              AND deleted_at IS NULL AND draft = FALSE AND pending = FALSE",
@@ -162,11 +166,11 @@ impl TopicRepository for PgTopicRepository {
         .bind(until)
         .fetch_one(&self.pool)
         .await
-        .expect("count topics between");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn save(&self, topic: &Topic) {
+    async fn save(&self, topic: &Topic) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO topics (id, section_id, author_id, title, body, tags, created_at, \
              group_id, pending, draft, sticky, off_front, resolved, minor, deletion_penalty) \
@@ -189,10 +193,11 @@ impl TopicRepository for PgTopicRepository {
         .bind(stored_penalty(topic.deletion()))
         .execute(&self.pool)
         .await
-        .expect("insert topic");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn update(&self, topic: &Topic) {
+    async fn update(&self, topic: &Topic) -> StorageResult<()> {
         sqlx::query(
             "UPDATE topics SET title = $2, body = $3, tags = $4, postscore = $5, \
              deleted_reason = $6, deleted_by = $7, deleted_at = $8, edited_by = $9, \
@@ -219,22 +224,27 @@ impl TopicRepository for PgTopicRepository {
         .bind(stored_penalty(topic.deletion()))
         .execute(&self.pool)
         .await
-        .expect("update topic");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: TopicId) -> Option<Topic> {
-        sqlx::query_as::<_, TopicRow>(&format!(
+    async fn find_by_id(&self, id: TopicId) -> StorageResult<Option<Topic>> {
+        Ok(sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM topics WHERE id = $1"
         ))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_id")
-        .map(to_topic)
+        .map_err(StorageError::new)?
+        .map(to_topic))
     }
 
-    async fn list_by_section(&self, section_id: SectionId, page: Page) -> Vec<Topic> {
-        sqlx::query_as::<_, TopicRow>(&format!(
+    async fn list_by_section(
+        &self,
+        section_id: SectionId,
+        page: Page,
+    ) -> StorageResult<Vec<Topic>> {
+        Ok(sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM topics \
              WHERE section_id = $1 AND deleted_at IS NULL \
              ORDER BY sticky DESC, created_at DESC LIMIT $2 OFFSET $3"
@@ -244,14 +254,14 @@ impl TopicRepository for PgTopicRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_by_section")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_topic)
-        .collect()
+        .collect())
     }
 
-    async fn list_by_tag(&self, tag: &domain::Slug, page: Page) -> Vec<Topic> {
-        sqlx::query_as::<_, TopicRow>(&format!(
+    async fn list_by_tag(&self, tag: &domain::Slug, page: Page) -> StorageResult<Vec<Topic>> {
+        Ok(sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM topics \
              WHERE $1 = ANY(tags) AND deleted_at IS NULL ORDER BY created_at DESC \
              LIMIT $2 OFFSET $3"
@@ -261,30 +271,30 @@ impl TopicRepository for PgTopicRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_by_tag")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_topic)
-        .collect()
+        .collect())
     }
-    async fn count_by_section(&self, section_id: SectionId) -> u64 {
+    async fn count_by_section(&self, section_id: SectionId) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM topics WHERE section_id = $1 AND deleted_at IS NULL",
         )
         .bind(section_id.as_uuid())
         .fetch_one(&self.pool)
         .await
-        .expect("count topics by section");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn count_by_tag(&self, tag: &domain::Slug) -> u64 {
+    async fn count_by_tag(&self, tag: &domain::Slug) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM topics WHERE $1 = ANY(tags) AND deleted_at IS NULL",
         )
         .bind(tag.as_str())
         .fetch_one(&self.pool)
         .await
-        .expect("count topics by tag");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }

@@ -75,7 +75,10 @@ pub async fn create_topic(
     let topic = Topic::new(id, section.id(), author.id(), title, body, tags, now)
         .with_group(group_id)
         .with_pending(pending);
-    topics.save(&topic).await;
+    topics
+        .save(&topic)
+        .await
+        .map_err(CreateTopicError::Storage)?;
     Ok(topic)
 }
 
@@ -103,9 +106,15 @@ pub async fn list_topics(
         .await
         .map_err(ListTopicsError::Storage)?
         .ok_or(ListTopicsError::SectionNotFound)?;
-    let mut items = topics.list_by_section(section.id(), page).await;
+    let mut items = topics
+        .list_by_section(section.id(), page)
+        .await
+        .map_err(ListTopicsError::Storage)?;
     items.retain(|t| visibility.allows(t));
-    let total = topics.count_by_section(section.id()).await;
+    let total = topics
+        .count_by_section(section.id())
+        .await
+        .map_err(ListTopicsError::Storage)?;
     Ok(Paged::new(items, page, total))
 }
 
@@ -114,27 +123,25 @@ pub async fn list_topics_by_tag(
     tag: &Slug,
     page: Page,
     visibility: Visibility,
-) -> Paged<Topic> {
-    let mut items = topics.list_by_tag(tag, page).await;
+) -> StorageResult<Paged<Topic>> {
+    let mut items = topics.list_by_tag(tag, page).await?;
     items.retain(|t| visibility.allows(t));
-    let total = topics.count_by_tag(tag).await;
-    Paged::new(items, page, total)
+    let total = topics.count_by_tag(tag).await?;
+    Ok(Paged::new(items, page, total))
 }
 
 pub async fn get_topic(
     topics: &(impl TopicRepository + ?Sized),
     id: TopicId,
     visibility: Visibility,
-) -> Option<Topic> {
+) -> StorageResult<Option<Topic>> {
     let topic = topics.find_by_id(id).await?;
-    if !visibility.allows(&topic) {
-        return None;
-    }
-    Some(topic)
+    Ok(topic.filter(|t| visibility.allows(t)))
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SetPostscoreError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
 }
@@ -151,14 +158,19 @@ pub async fn set_postscore(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(SetPostscoreError::Storage)?
         .ok_or(SetPostscoreError::NotFound)?;
     let updated = topic.with_postscore(postscore);
-    topics.update(&updated).await;
+    topics
+        .update(&updated)
+        .await
+        .map_err(SetPostscoreError::Storage)?;
     Ok(updated)
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CommitTopicError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
 }
@@ -174,9 +186,13 @@ pub async fn commit_topic(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(CommitTopicError::Storage)?
         .ok_or(CommitTopicError::NotFound)?;
     let updated = topic.with_pending(false);
-    topics.update(&updated).await;
+    topics
+        .update(&updated)
+        .await
+        .map_err(CommitTopicError::Storage)?;
     Ok(updated)
 }
 
@@ -191,9 +207,13 @@ pub async fn uncommit_topic(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(CommitTopicError::Storage)?
         .ok_or(CommitTopicError::NotFound)?;
     let updated = topic.with_pending(true);
-    topics.update(&updated).await;
+    topics
+        .update(&updated)
+        .await
+        .map_err(CommitTopicError::Storage)?;
     Ok(updated)
 }
 
@@ -219,6 +239,7 @@ pub async fn move_topic(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(MoveTopicError::Storage)?
         .ok_or(MoveTopicError::NotFound)?;
     let group = groups
         .find_by_id(group_id)
@@ -229,7 +250,10 @@ pub async fn move_topic(
         return Err(MoveTopicError::WrongSection);
     }
     let updated = topic.with_group(Some(group_id));
-    topics.update(&updated).await;
+    topics
+        .update(&updated)
+        .await
+        .map_err(MoveTopicError::Storage)?;
     Ok(updated)
 }
 
@@ -285,6 +309,7 @@ mod tests {
             topics
                 .list_by_section(section().id(), Page::first())
                 .await
+                .unwrap()
                 .len(),
             1
         );
@@ -365,6 +390,7 @@ mod tests {
                 Visibility::moderator()
             )
             .await
+            .unwrap()
             .is_none()
         );
     }
@@ -393,7 +419,8 @@ mod tests {
             Page::first(),
             Visibility::moderator(),
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(listed.items.len(), 1);
         let empty = list_topics_by_tag(
             &topics,
@@ -401,7 +428,8 @@ mod tests {
             Page::first(),
             Visibility::moderator(),
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(empty.items.len(), 0);
     }
 
@@ -502,6 +530,7 @@ mod tests {
             Visibility::moderator(),
         )
         .await
+        .unwrap()
         .unwrap();
         assert_eq!(stored.postscore(), domain::PostScore::NoComments);
     }
@@ -629,16 +658,19 @@ mod tests {
         assert!(
             get_topic(&topics, topic.id(), Visibility::of(Some(&author)))
                 .await
+                .unwrap()
                 .is_some()
         );
         assert!(
             get_topic(&topics, topic.id(), Visibility::of(Some(&stranger)))
                 .await
+                .unwrap()
                 .is_none()
         );
         assert!(
             get_topic(&topics, topic.id(), Visibility::anonymous())
                 .await
+                .unwrap()
                 .is_none()
         );
     }

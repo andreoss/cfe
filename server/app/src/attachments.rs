@@ -1,9 +1,10 @@
-use crate::ports::{AttachmentRepository, TopicRepository};
+use crate::ports::{AttachmentRepository, StorageError, TopicRepository};
 use domain::{ATTACHMENT_MAX_PER_TOPIC, Attachment, AttachmentError, AttachmentId, TopicId, User};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AttachError {
+    Storage(StorageError),
     TopicNotFound,
     NotAuthorized,
     TooMany,
@@ -22,6 +23,7 @@ pub async fn attach_image(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(AttachError::Storage)?
         .ok_or(AttachError::TopicNotFound)?;
     if topic.author_id() != uploader.id() && !uploader.role().is_moderator() {
         return Err(AttachError::NotAuthorized);

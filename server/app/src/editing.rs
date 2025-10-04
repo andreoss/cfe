@@ -1,4 +1,4 @@
-use crate::ports::{CommentRepository, TopicRepository, VersionRepository};
+use crate::ports::{CommentRepository, StorageError, TopicRepository, VersionRepository};
 use domain::{
     Body, Comment, CommentId, Revision, TagSet, Title, Topic, TopicId, User, Version, VersionId,
     VersionOf,
@@ -7,6 +7,7 @@ use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum EditError {
+    Storage(StorageError),
     NotFound,
     NotAuthorized,
     Deleted,
@@ -30,6 +31,7 @@ pub async fn edit_topic(
     let topic = topics
         .find_by_id(topic_id)
         .await
+        .map_err(EditError::Storage)?
         .ok_or(EditError::NotFound)?;
     if !may_edit(user, topic.author_id()) {
         return Err(EditError::NotAuthorized);
@@ -49,7 +51,7 @@ pub async fn edit_topic(
         ))
         .await;
     let edited = topic.with_edit(title, body, tags, Revision::new(user.id(), now));
-    topics.update(&edited).await;
+    topics.update(&edited).await.map_err(EditError::Storage)?;
     Ok(edited)
 }
 

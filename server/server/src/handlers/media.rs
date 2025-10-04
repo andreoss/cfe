@@ -26,6 +26,7 @@ fn attach_error(e: app::AttachError) -> (StatusCode, Json<ErrorResponse>) {
         app::AttachError::Rejected(domain::AttachmentError::UnsupportedFormat) => {
             error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported image")
         }
+        app::AttachError::Storage(_) => storage_unavailable(),
     }
 }
 

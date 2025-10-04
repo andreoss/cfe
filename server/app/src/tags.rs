@@ -81,9 +81,9 @@ pub async fn topics_for_tag(
     visibility: Visibility,
 ) -> StorageResult<Paged<Topic>> {
     let canonical = what_it_means(tags, slug).await?;
-    let mut items = topics.list_by_tag(&canonical, page).await;
+    let mut items = topics.list_by_tag(&canonical, page).await?;
     items.retain(|t| visibility.allows(t));
-    let total = topics.count_by_tag(&canonical).await;
+    let total = topics.count_by_tag(&canonical).await?;
     Ok(Paged::new(items, page, total))
 }
 
@@ -250,7 +250,7 @@ mod tests {
     async fn a_synonym_shows_what_the_tag_it_means_holds() {
         let tags = FakeTagRepo::new();
         let topics = FakeTopicRepo::new();
-        topics.save(&topic(1, &["rust"])).await;
+        topics.save(&topic(1, &["rust"])).await.unwrap();
         make_synonym(&tags, &operator(), &slug("rustlang"), slug("rust"))
             .await
             .unwrap();

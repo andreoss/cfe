@@ -93,10 +93,14 @@ pub async fn post_comment_handler(
     })?;
     let already_told = match comment.parent_id() {
         Some(parent_id) => comments.find_by_id(parent_id).await.map(|c| c.author_id()),
-        None => topics
-            .find_by_id(TopicId::new(topic_id))
-            .await
-            .map(|t| t.author_id()),
+        None => Some(
+            topics
+                .find_by_id(TopicId::new(topic_id))
+                .await
+                .map_err(|_| storage_unavailable())?
+                .map(|t| t.author_id())
+                .unwrap_or(author),
+        ),
     }
     .unwrap_or(author);
     let watches = state.backend.watches();
@@ -165,6 +169,7 @@ pub async fn delete_topic_handler(
     .map_err(|e| match e {
         DeleteError::NotFound => error(StatusCode::NOT_FOUND, "topic not found"),
         DeleteError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
+        DeleteError::Storage(_) => storage_unavailable(),
     })?;
     topic_response(&state, &topic).await
 }
@@ -193,6 +198,7 @@ pub async fn delete_comment_handler(
     .map_err(|e| match e {
         DeleteError::NotFound => error(StatusCode::NOT_FOUND, "comment not found"),
         DeleteError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
+        DeleteError::Storage(_) => storage_unavailable(),
     })?;
     Ok(Json(comment_response(&state, &comment).await?))
 }
@@ -227,6 +233,7 @@ pub async fn set_postscore_handler(
     .map_err(|e| match e {
         SetPostscoreError::NotFound => error(StatusCode::NOT_FOUND, "topic not found"),
         SetPostscoreError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
+        SetPostscoreError::Storage(_) => storage_unavailable(),
     })?;
     topic_response(&state, &topic).await
 }
@@ -261,7 +268,10 @@ pub async fn edit_topic_handler(
     .map_err(edit_error)?;
     let topic = if body.minor {
         let edited = topic.with_edit(title, topic_body, tags, Revision::minor(current.id(), now));
-        topics.update(&edited).await;
+        topics
+            .update(&edited)
+            .await
+            .map_err(|_| storage_unavailable())?;
         edited
     } else {
         topic
@@ -273,6 +283,7 @@ fn flag_error(e: app::FlagError) -> (StatusCode, Json<ErrorResponse>) {
     match e {
         app::FlagError::NotFound => error(StatusCode::NOT_FOUND, "topic not found"),
         app::FlagError::NotAuthorized => error(StatusCode::FORBIDDEN, "not allowed"),
+        app::FlagError::Storage(_) => storage_unavailable(),
     }
 }
 
