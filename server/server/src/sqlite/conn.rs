@@ -1,3 +1,4 @@
+use app::StorageError;
 use rusqlite::Connection;
 use std::sync::{Arc, Mutex};
 
@@ -30,6 +31,35 @@ impl Db {
         })
         .await
         .expect("database task")
+    }
+
+    #[allow(dead_code)]
+    pub async fn try_call<T, F>(&self, f: F) -> Result<T, StorageError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> Result<T, StorageError> + Send + 'static,
+    {
+        let conn = self.conn.clone();
+        tokio::task::spawn_blocking(move || {
+            let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            f(&guard)
+        })
+        .await
+        .map_err(StorageError::new)?
+    }
+
+    #[allow(dead_code)]
+    pub async fn try_execute(
+        &self,
+        sql: &'static str,
+        params: Vec<rusqlite::types::Value>,
+    ) -> Result<(), StorageError> {
+        self.try_call(move |conn| {
+            conn.execute(sql, rusqlite::params_from_iter(params.iter()))
+                .map(|_| ())
+                .map_err(StorageError::new)
+        })
+        .await
     }
 
     pub async fn execute(&self, sql: &'static str, params: Vec<rusqlite::types::Value>) {
@@ -71,6 +101,27 @@ mod tests {
             })
             .await;
         assert_eq!(n, 7);
+    }
+
+    #[tokio::test]
+    async fn try_call_answers_a_driver_error_instead_of_panicking() {
+        let db = Db::open(":memory:");
+        let result: Result<i64, StorageError> = db
+            .try_call(|conn| {
+                conn.query_row("SELECT n FROM missing_table", [], |row| row.get(0))
+                    .map_err(StorageError::new)
+            })
+            .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn try_execute_reports_a_driver_error() {
+        let db = Db::open(":memory:");
+        let result = db
+            .try_execute("INSERT INTO missing VALUES (?1)", vec![1i64.into()])
+            .await;
+        assert!(result.is_err());
     }
 
     #[tokio::test]

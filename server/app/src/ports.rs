@@ -277,3 +277,26 @@ pub trait RemarkRepository {
     async fn list_by_author(&self, author_id: UserId, page: Page) -> Vec<Remark>;
     async fn count_by_author(&self, author_id: UserId) -> u64;
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorageError {
+    message: String,
+}
+
+impl StorageError {
+    pub fn new(source: impl std::fmt::Display) -> Self {
+        Self {
+            message: source.to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for StorageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for StorageError {}
+
+pub type StorageResult<T> = Result<T, StorageError>;

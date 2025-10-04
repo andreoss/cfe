@@ -90,8 +90,9 @@ pub use ports::{
     BookmarkRepository, Challenge, CommentRepository, EnforcementRepository, GroupRepository,
     InvitationRepository, MailTokenRepository, Mailer, Message, NotificationRepository,
     PasswordHasher, PollRepository, ReactionRepository, RemarkRepository, ReportRepository,
-    SearchRepository, SectionRepository, SessionRepository, TagRepository, TokenDigest,
-    TopicRepository, UserRepository, VersionRepository, WatchRepository,
+    SearchRepository, SectionRepository, SessionRepository, StorageError, StorageResult,
+    TagRepository, TokenDigest, TopicRepository, UserRepository, VersionRepository,
+    WatchRepository,
 };
 pub use profile::{UpdateBioError, update_bio};
 pub use reactions::{ReactionSummary, clear_reaction, react, summarize_reactions};
