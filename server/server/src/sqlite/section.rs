@@ -1,6 +1,6 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{int_value, read_uuid, uuid_value};
-use app::SectionRepository;
+use app::{SectionRepository, StorageError, StorageResult};
 use domain::{PostScore, Section, SectionId, Slug, Title};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -42,26 +42,30 @@ fn to_section(row: SectionRow) -> Section {
     )
 }
 
-async fn load_sections(db: &Db, sql: String, params: Vec<Value>) -> Vec<Section> {
+async fn load_sections(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<Section>> {
     let rows: Vec<SectionRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare sections");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(section_row(row))
                 })
-                .expect("query sections");
-            mapped.map(|r| r.expect("read section")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().map(to_section).collect()
+        .await?;
+    Ok(rows.into_iter().map(to_section).collect())
 }
 
 #[async_trait::async_trait]
 impl SectionRepository for SqliteSectionRepository {
-    async fn save(&self, section: &Section) {
+    async fn save(&self, section: &Section) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO sections (id, slug, title, topics_score) VALUES (?, ?, ?, ?)",
                 vec![
                     uuid_value(section.id().as_uuid()),
@@ -70,12 +74,12 @@ impl SectionRepository for SqliteSectionRepository {
                     int_value(section.topics_score().to_db()),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn update(&self, section: &Section) {
+    async fn update(&self, section: &Section) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE sections SET title = ?, topics_score = ? WHERE id = ?",
                 vec![
                     Value::Text(section.title().as_str().to_owned()),
@@ -83,32 +87,32 @@ impl SectionRepository for SqliteSectionRepository {
                     uuid_value(section.id().as_uuid()),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn find_by_slug(&self, slug: &Slug) -> Option<Section> {
-        load_sections(
+    async fn find_by_slug(&self, slug: &Slug) -> StorageResult<Option<Section>> {
+        Ok(load_sections(
             &self.db,
             format!("SELECT {SECTION_COLUMNS} FROM sections WHERE slug = ?"),
             vec![Value::Text(slug.as_str().to_owned())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn find_by_id(&self, id: SectionId) -> Option<Section> {
-        load_sections(
+    async fn find_by_id(&self, id: SectionId) -> StorageResult<Option<Section>> {
+        Ok(load_sections(
             &self.db,
             format!("SELECT {SECTION_COLUMNS} FROM sections WHERE id = ?"),
             vec![uuid_value(id.as_uuid())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list(&self) -> Vec<Section> {
+    async fn list(&self) -> StorageResult<Vec<Section>> {
         load_sections(
             &self.db,
             format!("SELECT {SECTION_COLUMNS} FROM sections ORDER BY title"),

@@ -3,10 +3,12 @@ use super::*;
 pub async fn list_sections_handler(
     State(state): State<AppState>,
     OptionalUser(viewer): OptionalUser,
-) -> Json<Vec<SectionResponse>> {
+) -> Result<Json<Vec<SectionResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let repo = state.backend.sections();
-    let sections = list_sections(&*repo).await;
-    Json(
+    let sections = list_sections(&*repo)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(Json(
         sections
             .into_iter()
             .map(|s| SectionResponse {
@@ -19,7 +21,7 @@ pub async fn list_sections_handler(
                     .unwrap_or(false),
             })
             .collect(),
-    )
+    ))
 }
 
 #[derive(Deserialize)]
@@ -43,6 +45,7 @@ fn section_error(e: SectionError) -> (StatusCode, Json<ErrorResponse>) {
         SectionError::NotAuthorized => error(StatusCode::FORBIDDEN, "not authorized"),
         SectionError::SlugTaken => error(StatusCode::CONFLICT, "slug taken"),
         SectionError::NotFound => error(StatusCode::NOT_FOUND, "section not found"),
+        SectionError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -136,6 +139,7 @@ pub async fn rename_group_handler(
         .map_err(|e| match e {
             GroupEditError::NotAuthorized => error(StatusCode::FORBIDDEN, "not authorized"),
             GroupEditError::NotFound => error(StatusCode::NOT_FOUND, "group not found"),
+            GroupEditError::Storage(_) => storage_unavailable(),
         })?;
     Ok(Json(GroupResponse {
         id: group.id().as_uuid().to_string(),
@@ -317,6 +321,7 @@ pub async fn list_topics_handler(
         .await
         .map_err(|e| match e {
             ListTopicsError::SectionNotFound => error(StatusCode::NOT_FOUND, "section not found"),
+            ListTopicsError::Storage(_) => storage_unavailable(),
         })?;
     list.items.retain(|t| app::visible_to(t, current.as_ref()));
     list.items = app::order_sticky_first(std::mem::take(&mut list.items));
@@ -369,6 +374,7 @@ pub async fn create_topic_handler(
             let section = sections
                 .find_by_slug(&slug)
                 .await
+                .map_err(|_| storage_unavailable())?
                 .ok_or_else(|| error(StatusCode::UNPROCESSABLE_ENTITY, "invalid section"))?;
             let group = groups
                 .find_by_slug(section.id(), &group_slug)
@@ -395,6 +401,7 @@ pub async fn create_topic_handler(
     .map_err(|e| match e {
         CreateTopicError::SectionNotFound => error(StatusCode::NOT_FOUND, "section not found"),
         CreateTopicError::Restricted => error(StatusCode::FORBIDDEN, "not allowed to post here"),
+        CreateTopicError::Storage(_) => storage_unavailable(),
     })?;
     let topic = if body.draft {
         let draft = topic.with_draft(true);
@@ -626,6 +633,7 @@ pub async fn create_group_handler(
         CreateGroupError::SectionNotFound => error(StatusCode::NOT_FOUND, "section not found"),
         CreateGroupError::NotAuthorized => error(StatusCode::FORBIDDEN, "not a moderator"),
         CreateGroupError::SlugTaken => error(StatusCode::CONFLICT, "slug already used"),
+        CreateGroupError::Storage(_) => storage_unavailable(),
     })?;
     Ok(Json(GroupResponse {
         id: group.id().as_uuid().to_string(),
@@ -646,6 +654,7 @@ pub async fn list_groups_handler(
     let section = sections
         .find_by_slug(&slug)
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "section not found"))?;
     let list = list_groups(&*groups, section.id()).await;
     Ok(Json(

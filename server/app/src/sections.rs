@@ -1,8 +1,9 @@
-use crate::ports::{GroupRepository, SectionRepository};
+use crate::ports::{GroupRepository, SectionRepository, StorageError};
 use domain::{Group, PostScore, Section, SectionId, Slug, Title, User};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SectionError {
+    Storage(StorageError),
     NotAuthorized,
     SlugTaken,
     NotFound,
@@ -10,6 +11,7 @@ pub enum SectionError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum GroupEditError {
+    Storage(StorageError),
     NotAuthorized,
     NotFound,
 }
@@ -24,11 +26,19 @@ pub async fn create_section(
     if !operator.role().is_moderator() {
         return Err(SectionError::NotAuthorized);
     }
-    if sections.find_by_slug(&slug).await.is_some() {
+    if sections
+        .find_by_slug(&slug)
+        .await
+        .map_err(SectionError::Storage)?
+        .is_some()
+    {
         return Err(SectionError::SlugTaken);
     }
     let section = Section::new(id, slug, title);
-    sections.save(&section).await;
+    sections
+        .save(&section)
+        .await
+        .map_err(SectionError::Storage)?;
     Ok(section)
 }
 
@@ -45,7 +55,10 @@ pub async fn rename_section(
         title,
         section.topics_score(),
     );
-    sections.update(&renamed).await;
+    sections
+        .update(&renamed)
+        .await
+        .map_err(SectionError::Storage)?;
     Ok(renamed)
 }
 
@@ -57,7 +70,10 @@ pub async fn set_section_score(
 ) -> Result<Section, SectionError> {
     let section = editable(sections, operator, slug).await?;
     let changed = section.with_topics_score(score);
-    sections.update(&changed).await;
+    sections
+        .update(&changed)
+        .await
+        .map_err(SectionError::Storage)?;
     Ok(changed)
 }
 
@@ -72,6 +88,7 @@ async fn editable(
     sections
         .find_by_slug(slug)
         .await
+        .map_err(SectionError::Storage)?
         .ok_or(SectionError::NotFound)
 }
 
@@ -89,6 +106,7 @@ pub async fn rename_group(
     let section = sections
         .find_by_slug(section_slug)
         .await
+        .map_err(GroupEditError::Storage)?
         .ok_or(GroupEditError::NotFound)?;
     let group = groups
         .find_by_slug(section.id(), group_slug)
@@ -146,7 +164,7 @@ mod tests {
             .unwrap();
         assert_eq!(section.slug(), &slug("news"));
         assert_eq!(section.title(), &title("News"));
-        assert!(repo.find_by_slug(&slug("news")).await.is_some());
+        assert!(repo.find_by_slug(&slug("news")).await.unwrap().is_some());
     }
 
     #[tokio::test]
@@ -172,7 +190,7 @@ mod tests {
             .await,
             Err(SectionError::NotAuthorized)
         );
-        assert!(repo.find_by_slug(&slug("news")).await.is_none());
+        assert!(repo.find_by_slug(&slug("news")).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -192,7 +210,11 @@ mod tests {
             .unwrap();
         assert_eq!(renamed.title(), &title("General Talk"));
         assert_eq!(
-            repo.find_by_slug(&slug("general")).await.unwrap().title(),
+            repo.find_by_slug(&slug("general"))
+                .await
+                .unwrap()
+                .unwrap()
+                .title(),
             &title("General Talk")
         );
     }
@@ -239,6 +261,7 @@ mod tests {
         assert_eq!(
             repo.find_by_slug(&slug("general"))
                 .await
+                .unwrap()
                 .unwrap()
                 .topics_score(),
             PostScore::ModeratorsOnly
@@ -357,5 +380,40 @@ mod tests {
             .await,
             Err(GroupEditError::NotFound)
         );
+    }
+
+    struct FailingSections;
+
+    #[async_trait::async_trait]
+    impl SectionRepository for FailingSections {
+        async fn save(&self, _section: &Section) -> crate::ports::StorageResult<()> {
+            Err(StorageError::new("away"))
+        }
+
+        async fn update(&self, _section: &Section) -> crate::ports::StorageResult<()> {
+            Err(StorageError::new("away"))
+        }
+
+        async fn find_by_slug(&self, _slug: &Slug) -> crate::ports::StorageResult<Option<Section>> {
+            Err(StorageError::new("away"))
+        }
+
+        async fn find_by_id(&self, _id: SectionId) -> crate::ports::StorageResult<Option<Section>> {
+            Err(StorageError::new("away"))
+        }
+
+        async fn list(&self) -> crate::ports::StorageResult<Vec<Section>> {
+            Err(StorageError::new("away"))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_storage_fault_is_an_error_not_a_panic() {
+        let repo = FailingSections;
+        assert!(matches!(
+            create_section(&repo, &operator(), id(1), slug("general"), title("General")).await,
+            Err(SectionError::Storage(_))
+        ));
+        assert!(crate::list_sections(&repo).await.is_err());
     }
 }

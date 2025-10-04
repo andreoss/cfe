@@ -291,6 +291,10 @@ pub enum ContentItemResponse {
     Comment(CommentResponse),
 }
 
+fn storage_unavailable() -> (StatusCode, Json<ErrorResponse>) {
+    error(StatusCode::SERVICE_UNAVAILABLE, "storage unavailable")
+}
+
 fn error(status: StatusCode, message: &str) -> (StatusCode, Json<ErrorResponse>) {
     (
         status,
@@ -399,6 +403,7 @@ async fn topic_response(
     let section = sections
         .find_by_id(topic.section_id())
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "section missing"))?;
     let author = users
         .find_by_id(topic.author_id())
@@ -557,5 +562,180 @@ mod tests {
         assert_eq!(cookie.http_only(), Some(true));
         assert_eq!(cookie.same_site(), Some(SameSite::Strict));
         assert_eq!(cookie.path(), Some("/"));
+    }
+}
+
+#[cfg(test)]
+mod away_tests {
+    use super::*;
+    use app::{Mailer, Message, SearchRepository, SectionRepository};
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use axum::routing::get;
+    use domain::{Section, SectionId};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    struct AwayMailer;
+
+    #[async_trait::async_trait]
+    impl Mailer for AwayMailer {
+        async fn send(&self, _message: &Message) {}
+    }
+
+    struct AwayChallenge;
+
+    #[async_trait::async_trait]
+    impl app::Challenge for AwayChallenge {
+        async fn verify(&self, _answer: Option<&str>) -> bool {
+            true
+        }
+    }
+
+    struct AwayBackend {
+        inner: crate::sqlite::SqliteBackend,
+    }
+
+    struct AwaySections;
+
+    #[async_trait::async_trait]
+    impl SectionRepository for AwaySections {
+        async fn save(&self, _section: &Section) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn update(&self, _section: &Section) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_slug(&self, _slug: &Slug) -> app::StorageResult<Option<Section>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_id(&self, _id: SectionId) -> app::StorageResult<Option<Section>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list(&self) -> app::StorageResult<Vec<Section>> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    impl crate::backend::Backend for AwayBackend {
+        fn sections(&self) -> Arc<dyn SectionRepository + Send + Sync> {
+            Arc::new(AwaySections)
+        }
+
+        fn users(&self) -> Arc<dyn app::UserRepository + Send + Sync> {
+            self.inner.users()
+        }
+
+        fn sessions(&self) -> Arc<dyn app::SessionRepository + Send + Sync> {
+            self.inner.sessions()
+        }
+
+        fn topics(&self) -> Arc<dyn app::TopicRepository + Send + Sync> {
+            self.inner.topics()
+        }
+
+        fn groups(&self) -> Arc<dyn app::GroupRepository + Send + Sync> {
+            self.inner.groups()
+        }
+
+        fn comments(&self) -> Arc<dyn app::CommentRepository + Send + Sync> {
+            self.inner.comments()
+        }
+
+        fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
+            self.inner.notifications()
+        }
+
+        fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
+            self.inner.bookmarks()
+        }
+
+        fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
+            self.inner.reactions()
+        }
+
+        fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
+            self.inner.polls()
+        }
+
+        fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
+            self.inner.avatars()
+        }
+
+        fn enforcement(&self) -> Arc<dyn app::EnforcementRepository + Send + Sync> {
+            self.inner.enforcement()
+        }
+
+        fn abuse(&self) -> Arc<dyn app::AbuseRepository + Send + Sync> {
+            self.inner.abuse()
+        }
+
+        fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
+            self.inner.reports()
+        }
+
+        fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
+            self.inner.watches()
+        }
+
+        fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
+            self.inner.remarks()
+        }
+
+        fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
+            self.inner.invitations()
+        }
+
+        fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
+            self.inner.versions()
+        }
+
+        fn tags(&self) -> Arc<dyn app::TagRepository + Send + Sync> {
+            self.inner.tags()
+        }
+
+        fn attachments(&self) -> Arc<dyn app::AttachmentRepository + Send + Sync> {
+            self.inner.attachments()
+        }
+
+        fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
+            self.inner.search()
+        }
+
+        fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
+            self.inner.activity()
+        }
+
+        fn mail_tokens(&self) -> Arc<dyn app::MailTokenRepository + Send + Sync> {
+            self.inner.mail_tokens()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_section_query_against_unreachable_storage_answers_503() {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        let state = AppState {
+            backend: Arc::new(AwayBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        };
+        let app = Router::new().route("/api/sections", get(list_sections_handler));
+        let request = Request::builder()
+            .uri("/api/sections")
+            .header("content-type", "application/json")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.with_state(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

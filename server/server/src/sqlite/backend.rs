@@ -155,3 +155,19 @@ impl Backend for SqliteBackend {
         Arc::new(SqliteMailTokenRepository::new(self.db.clone()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_section_query_against_broken_storage_fails() {
+        let backend = SqliteBackend::connect("sqlite://:memory:").await;
+        backend
+            .db
+            .call(|conn| conn.execute_batch("DROP TABLE sections").expect("drop"))
+            .await;
+        let result = backend.sections().list().await;
+        assert!(result.is_err());
+    }
+}

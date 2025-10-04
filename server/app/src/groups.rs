@@ -1,9 +1,10 @@
-use crate::ports::{GroupRepository, SectionRepository};
+use crate::ports::{GroupRepository, SectionRepository, StorageError};
 use domain::{Group, GroupId, SectionId, Slug, Title, User};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CreateGroupError {
+    Storage(StorageError),
     SectionNotFound,
     NotAuthorized,
     SlugTaken,
@@ -25,6 +26,7 @@ pub async fn create_group(
     let section = sections
         .find_by_slug(section_slug)
         .await
+        .map_err(CreateGroupError::Storage)?
         .ok_or(CreateGroupError::SectionNotFound)?;
     if groups.find_by_slug(section.id(), &slug).await.is_some() {
         return Err(CreateGroupError::SlugTaken);

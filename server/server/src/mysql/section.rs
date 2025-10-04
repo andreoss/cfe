@@ -1,4 +1,4 @@
-use app::SectionRepository;
+use app::{SectionRepository, StorageError, StorageResult};
 use domain::{PostScore, Section, SectionId, Slug, Title};
 use sqlx::{FromRow, MySqlPool};
 
@@ -31,7 +31,7 @@ fn to_section(row: SectionRow) -> Section {
 
 #[async_trait::async_trait]
 impl SectionRepository for MySqlSectionRepository {
-    async fn save(&self, section: &Section) {
+    async fn save(&self, section: &Section) -> StorageResult<()> {
         sqlx::query("INSERT INTO sections (id, slug, title, topics_score) VALUES (?, ?, ?, ?)")
             .bind(section.id().as_uuid())
             .bind(section.slug().as_str())
@@ -39,50 +39,52 @@ impl SectionRepository for MySqlSectionRepository {
             .bind(section.topics_score().to_db())
             .execute(&self.pool)
             .await
-            .expect("insert section");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn update(&self, section: &Section) {
+    async fn update(&self, section: &Section) -> StorageResult<()> {
         sqlx::query("UPDATE sections SET title = ?, topics_score = ? WHERE id = ?")
             .bind(section.title().as_str())
             .bind(section.topics_score().to_db())
             .bind(section.id().as_uuid())
             .execute(&self.pool)
             .await
-            .expect("update section");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_slug(&self, slug: &Slug) -> Option<Section> {
-        sqlx::query_as::<_, SectionRow>(
+    async fn find_by_slug(&self, slug: &Slug) -> StorageResult<Option<Section>> {
+        Ok(sqlx::query_as::<_, SectionRow>(
             "SELECT id, slug, title, topics_score FROM sections WHERE slug = ?",
         )
         .bind(slug.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_slug")
-        .map(to_section)
+        .map_err(StorageError::new)?
+        .map(to_section))
     }
 
-    async fn find_by_id(&self, id: SectionId) -> Option<Section> {
-        sqlx::query_as::<_, SectionRow>(
+    async fn find_by_id(&self, id: SectionId) -> StorageResult<Option<Section>> {
+        Ok(sqlx::query_as::<_, SectionRow>(
             "SELECT id, slug, title, topics_score FROM sections WHERE id = ?",
         )
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_id")
-        .map(to_section)
+        .map_err(StorageError::new)?
+        .map(to_section))
     }
 
-    async fn list(&self) -> Vec<Section> {
-        sqlx::query_as::<_, SectionRow>(
+    async fn list(&self) -> StorageResult<Vec<Section>> {
+        Ok(sqlx::query_as::<_, SectionRow>(
             "SELECT id, slug, title, topics_score FROM sections ORDER BY title",
         )
         .fetch_all(&self.pool)
         .await
-        .expect("query list sections")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_section)
-        .collect()
+        .collect())
     }
 }

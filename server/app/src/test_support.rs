@@ -5,8 +5,8 @@ use crate::ports::{
     BookmarkRepository, Challenge, CommentRepository, EnforcementRepository, GroupRepository,
     InvitationRepository, MailTokenRepository, Mailer, Message, NotificationRepository,
     PasswordHasher, PollRepository, ReactionRepository, RemarkRepository, ReportRepository,
-    SearchRepository, SectionRepository, SessionRepository, TagRepository, TokenDigest,
-    TopicRepository, UserRepository, VersionRepository, WatchRepository,
+    SearchRepository, SectionRepository, SessionRepository, StorageResult, TagRepository,
+    TokenDigest, TopicRepository, UserRepository, VersionRepository, WatchRepository,
 };
 use domain::{
     Address, AddressBlock, AddressPost, Attachment, AttachmentId, Avatar, Ban, Body, Bookmark,
@@ -186,37 +186,41 @@ impl FakeSectionRepo {
 
 #[async_trait::async_trait]
 impl SectionRepository for FakeSectionRepo {
-    async fn save(&self, section: &Section) {
+    async fn save(&self, section: &Section) -> StorageResult<()> {
         self.sections.lock().unwrap().push(section.clone());
+        Ok(())
     }
 
-    async fn update(&self, section: &Section) {
+    async fn update(&self, section: &Section) -> StorageResult<()> {
         let mut stored = self.sections.lock().unwrap();
         if let Some(existing) = stored.iter_mut().find(|s| s.id() == section.id()) {
             *existing = section.clone();
         }
+        Ok(())
     }
 
-    async fn find_by_slug(&self, slug: &Slug) -> Option<Section> {
-        self.sections
+    async fn find_by_slug(&self, slug: &Slug) -> StorageResult<Option<Section>> {
+        Ok(self
+            .sections
             .lock()
             .unwrap()
             .iter()
             .find(|s| s.slug() == slug)
-            .cloned()
+            .cloned())
     }
 
-    async fn find_by_id(&self, id: SectionId) -> Option<Section> {
-        self.sections
+    async fn find_by_id(&self, id: SectionId) -> StorageResult<Option<Section>> {
+        Ok(self
+            .sections
             .lock()
             .unwrap()
             .iter()
             .find(|s| s.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list(&self) -> Vec<Section> {
-        self.sections.lock().unwrap().clone()
+    async fn list(&self) -> StorageResult<Vec<Section>> {
+        Ok(self.sections.lock().unwrap().clone())
     }
 }
 

@@ -1,10 +1,13 @@
 use crate::paging::Paged;
-use crate::ports::{CommentRepository, NotificationRepository, SectionRepository, TopicRepository};
+use crate::ports::{
+    CommentRepository, NotificationRepository, SectionRepository, StorageError, TopicRepository,
+};
 use domain::{Body, Comment, CommentId, Notification, NotificationId, Page, TopicId, User};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum PostCommentError {
+    Storage(StorageError),
     TopicNotFound,
     ParentNotFound,
     ParentInDifferentTopic,
@@ -32,6 +35,7 @@ pub async fn post_comment(
     let section = sections
         .find_by_id(topic.section_id())
         .await
+        .map_err(PostCommentError::Storage)?
         .ok_or(PostCommentError::TopicNotFound)?;
     let restriction =
         domain::comment_restriction(topic.postscore(), section.topics_score(), comment_count);

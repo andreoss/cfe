@@ -1,5 +1,7 @@
 use crate::paging::Paged;
-use crate::ports::{GroupRepository, SectionRepository, TopicRepository};
+use crate::ports::{
+    GroupRepository, SectionRepository, StorageError, StorageResult, TopicRepository,
+};
 use domain::{Body, GroupId, Page, Section, Slug, TagSet, Title, Topic, TopicId, User, UserId};
 use time::OffsetDateTime;
 
@@ -38,6 +40,7 @@ impl Visibility {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CreateTopicError {
+    Storage(StorageError),
     SectionNotFound,
     Restricted,
 }
@@ -63,6 +66,7 @@ pub async fn create_topic(
     let section = sections
         .find_by_slug(slug)
         .await
+        .map_err(CreateTopicError::Storage)?
         .ok_or(CreateTopicError::SectionNotFound)?;
     if !may_start_topic(&section, author) {
         return Err(CreateTopicError::Restricted);
@@ -75,12 +79,15 @@ pub async fn create_topic(
     Ok(topic)
 }
 
-pub async fn list_sections(sections: &(impl SectionRepository + ?Sized)) -> Vec<Section> {
+pub async fn list_sections(
+    sections: &(impl SectionRepository + ?Sized),
+) -> StorageResult<Vec<Section>> {
     sections.list().await
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ListTopicsError {
+    Storage(StorageError),
     SectionNotFound,
 }
 
@@ -94,6 +101,7 @@ pub async fn list_topics(
     let section = sections
         .find_by_slug(slug)
         .await
+        .map_err(ListTopicsError::Storage)?
         .ok_or(ListTopicsError::SectionNotFound)?;
     let mut items = topics.list_by_section(section.id(), page).await;
     items.retain(|t| visibility.allows(t));

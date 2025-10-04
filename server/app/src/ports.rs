@@ -36,11 +36,11 @@ pub trait SessionRepository {
 
 #[async_trait::async_trait]
 pub trait SectionRepository {
-    async fn save(&self, section: &Section);
-    async fn update(&self, section: &Section);
-    async fn find_by_slug(&self, slug: &Slug) -> Option<Section>;
-    async fn find_by_id(&self, id: SectionId) -> Option<Section>;
-    async fn list(&self) -> Vec<Section>;
+    async fn save(&self, section: &Section) -> StorageResult<()>;
+    async fn update(&self, section: &Section) -> StorageResult<()>;
+    async fn find_by_slug(&self, slug: &Slug) -> StorageResult<Option<Section>>;
+    async fn find_by_id(&self, id: SectionId) -> StorageResult<Option<Section>>;
+    async fn list(&self) -> StorageResult<Vec<Section>>;
 }
 
 #[async_trait::async_trait]

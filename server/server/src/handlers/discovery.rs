@@ -46,6 +46,7 @@ pub async fn section_feed_handler(
     .await
     .map_err(|e| match e {
         ListTopicsError::SectionNotFound => error(StatusCode::NOT_FOUND, "section not found"),
+        ListTopicsError::Storage(_) => storage_unavailable(),
     })?;
     list.items.retain(|t| app::visible_to(t, None));
     let entries = feed_entries(&state, &list.items).await;

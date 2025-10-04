@@ -89,6 +89,7 @@ pub async fn post_comment_handler(
             "parent in different topic",
         ),
         PostCommentError::Restricted => error(StatusCode::FORBIDDEN, "not allowed to comment"),
+        PostCommentError::Storage(_) => storage_unavailable(),
     })?;
     let already_told = match comment.parent_id() {
         Some(parent_id) => comments.find_by_id(parent_id).await.map(|c| c.author_id()),
