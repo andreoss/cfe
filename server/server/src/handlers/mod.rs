@@ -762,11 +762,11 @@ mod away_tests {
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
-            self.inner.reactions()
+            Arc::new(AwayReactions)
         }
 
         fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
-            self.inner.polls()
+            Arc::new(AwayPolls)
         }
 
         fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
@@ -987,11 +987,11 @@ mod away_tests {
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
-            self.inner.reactions()
+            Arc::new(AwayReactions)
         }
 
         fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
-            self.inner.polls()
+            Arc::new(AwayPolls)
         }
 
         fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
@@ -1271,11 +1271,11 @@ mod away_tests {
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
-            self.inner.reactions()
+            Arc::new(AwayReactions)
         }
 
         fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
-            self.inner.polls()
+            Arc::new(AwayPolls)
         }
 
         fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
@@ -1328,6 +1328,73 @@ mod away_tests {
 
         fn mail_tokens(&self) -> Arc<dyn app::MailTokenRepository + Send + Sync> {
             self.inner.mail_tokens()
+        }
+    }
+
+    struct AwayReactions;
+
+    #[async_trait::async_trait]
+    impl app::ReactionRepository for AwayReactions {
+        async fn save(&self, _reaction: &domain::Reaction) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(
+            &self,
+            _user_id: domain::UserId,
+            _target: domain::ReactionTarget,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn counts(
+            &self,
+            _target: domain::ReactionTarget,
+        ) -> app::StorageResult<Vec<(domain::ReactionKind, u64)>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_mine(
+            &self,
+            _user_id: domain::UserId,
+            _target: domain::ReactionTarget,
+        ) -> app::StorageResult<Option<domain::ReactionKind>> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwayPolls;
+
+    #[async_trait::async_trait]
+    impl app::PollRepository for AwayPolls {
+        async fn save(&self, _poll: &domain::Poll) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_topic(
+            &self,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<Option<domain::Poll>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn save_vote(&self, _vote: &domain::Vote) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn counts(
+            &self,
+            _poll_id: domain::PollId,
+        ) -> app::StorageResult<Vec<(domain::PollOptionId, u64)>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_vote(
+            &self,
+            _poll_id: domain::PollId,
+            _user_id: domain::UserId,
+        ) -> app::StorageResult<Option<domain::PollOptionId>> {
+            Err(app::StorageError::new("away"))
         }
     }
 
@@ -1490,6 +1557,50 @@ mod away_tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
+    #[tokio::test]
+    async fn a_reaction_summary_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let topic = domain::Topic::new(
+            domain::TopicId::new(uuid::Uuid::from_u128(1)),
+            domain::SectionId::new(uuid::Uuid::nil()),
+            away_user().id(),
+            domain::Title::parse("Away").unwrap(),
+            domain::Body::parse("Nothing answers here.").unwrap(),
+            domain::TagSet::empty(),
+            time::OffsetDateTime::UNIX_EPOCH,
+        );
+        state.backend.topics().save(&topic).await.unwrap();
+        let app = Router::new().route("/api/topics/{id}/reactions", get(topic_reactions_handler));
+        let response = app
+            .with_state(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/topics/00000000-0000-0000-0000-000000000001/reactions")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_poll_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let app = Router::new().route("/api/topics/{id}/poll", get(get_poll_handler));
+        let response = app
+            .with_state(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/topics/00000000-0000-0000-0000-000000000001/poll")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
     struct AwayEnforcement;
 
     #[async_trait::async_trait]
@@ -1586,11 +1697,11 @@ mod away_tests {
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
-            self.inner.reactions()
+            Arc::new(AwayReactions)
         }
 
         fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
-            self.inner.polls()
+            Arc::new(AwayPolls)
         }
 
         fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {

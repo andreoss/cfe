@@ -68,10 +68,12 @@ async fn reactions_for(
     state: &AppState,
     viewer: Option<&domain::User>,
     target: ReactionTarget,
-) -> Json<ReactionsResponse> {
+) -> Result<Json<ReactionsResponse>, (StatusCode, Json<ErrorResponse>)> {
     let repo = state.backend.reactions();
-    let summary = summarize_reactions(&*repo, viewer.map(|u| u.id()), target).await;
-    Json(to_reactions_response(summary))
+    let summary = summarize_reactions(&*repo, viewer.map(|u| u.id()), target)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(Json(to_reactions_response(summary)))
 }
 
 pub async fn topic_reactions_handler(
@@ -80,7 +82,7 @@ pub async fn topic_reactions_handler(
     OptionalUser(viewer): OptionalUser,
 ) -> Result<Json<ReactionsResponse>, (StatusCode, Json<ErrorResponse>)> {
     let (target, _) = reaction_target(&state, id, None).await?;
-    Ok(reactions_for(&state, viewer.as_ref(), target).await)
+    reactions_for(&state, viewer.as_ref(), target).await
 }
 
 pub async fn react_to_topic_handler(
@@ -105,7 +107,7 @@ pub async fn react_to_topic_handler(
     )
     .await
     .map_err(|_| storage_unavailable())?;
-    Ok(reactions_for(&state, Some(&current), target).await)
+    reactions_for(&state, Some(&current), target).await
 }
 
 pub async fn clear_topic_reaction_handler(
@@ -119,7 +121,7 @@ pub async fn clear_topic_reaction_handler(
     clear_reaction(&*repo, &*users, author_id, current.id(), target)
         .await
         .map_err(|_| storage_unavailable())?;
-    Ok(reactions_for(&state, Some(&current), target).await)
+    reactions_for(&state, Some(&current), target).await
 }
 
 pub async fn comment_reactions_handler(
@@ -128,7 +130,7 @@ pub async fn comment_reactions_handler(
     OptionalUser(viewer): OptionalUser,
 ) -> Result<Json<ReactionsResponse>, (StatusCode, Json<ErrorResponse>)> {
     let (target, _) = reaction_target(&state, topic_id, Some(id)).await?;
-    Ok(reactions_for(&state, viewer.as_ref(), target).await)
+    reactions_for(&state, viewer.as_ref(), target).await
 }
 
 pub async fn react_to_comment_handler(
@@ -153,7 +155,7 @@ pub async fn react_to_comment_handler(
     )
     .await
     .map_err(|_| storage_unavailable())?;
-    Ok(reactions_for(&state, Some(&current), target).await)
+    reactions_for(&state, Some(&current), target).await
 }
 
 pub async fn clear_comment_reaction_handler(
@@ -167,7 +169,7 @@ pub async fn clear_comment_reaction_handler(
     clear_reaction(&*repo, &*users, author_id, current.id(), target)
         .await
         .map_err(|_| storage_unavailable())?;
-    Ok(reactions_for(&state, Some(&current), target).await)
+    reactions_for(&state, Some(&current), target).await
 }
 
 #[derive(Deserialize)]
@@ -232,6 +234,7 @@ pub async fn get_poll_handler(
     let polls = state.backend.polls();
     let results = poll_results(&*polls, viewer.map(|u| u.id()), TopicId::new(id))
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "poll not found"))?;
     Ok(Json(to_poll_response(results)))
 }
@@ -277,6 +280,7 @@ pub async fn create_poll_handler(
     })?;
     let results = poll_results(&*polls, Some(current.id()), TopicId::new(id))
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "poll missing"))?;
     Ok(Json(to_poll_response(results)))
 }
@@ -302,9 +306,11 @@ pub async fn vote_handler(
     .map_err(|e| match e {
         VoteError::PollNotFound => error(StatusCode::NOT_FOUND, "poll not found"),
         VoteError::UnknownOption => error(StatusCode::UNPROCESSABLE_ENTITY, "unknown option"),
+        VoteError::Storage(_) => storage_unavailable(),
     })?;
     let results = poll_results(&*polls, Some(current.id()), TopicId::new(id))
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "poll missing"))?;
     Ok(Json(to_poll_response(results)))
 }

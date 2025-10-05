@@ -1,4 +1,4 @@
-use crate::ports::{ReactionRepository, StorageResult, UserRepository};
+use crate::ports::{ReactionRepository, StorageError, StorageResult, UserRepository};
 use crate::reputation;
 use domain::{Reaction, ReactionKind, ReactionTarget, UserId};
 use time::OffsetDateTime;
@@ -17,10 +17,10 @@ pub async fn react(
     kind: ReactionKind,
     now: OffsetDateTime,
 ) -> StorageResult<()> {
-    let previous = reactions.find_mine(user_id, target).await;
+    let previous = reactions.find_mine(user_id, target).await?;
     reactions
         .save(&Reaction::new(user_id, target, kind, now))
-        .await;
+        .await?;
     reputation::apply_reaction(users, author_id, user_id, previous, Some(kind)).await
 }
 
@@ -31,8 +31,8 @@ pub async fn clear_reaction(
     user_id: UserId,
     target: ReactionTarget,
 ) -> StorageResult<()> {
-    let previous = reactions.find_mine(user_id, target).await;
-    reactions.delete(user_id, target).await;
+    let previous = reactions.find_mine(user_id, target).await?;
+    reactions.delete(user_id, target).await?;
     reputation::apply_reaction(users, author_id, user_id, previous, None).await
 }
 
@@ -40,19 +40,19 @@ pub async fn summarize_reactions(
     reactions: &(impl ReactionRepository + ?Sized),
     viewer_id: Option<UserId>,
     target: ReactionTarget,
-) -> ReactionSummary {
-    let counts = reactions.counts(target).await;
+) -> Result<ReactionSummary, StorageError> {
+    let counts = reactions.counts(target).await?;
     let mine = match viewer_id {
-        Some(id) => reactions.find_mine(id, target).await,
+        Some(id) => reactions.find_mine(id, target).await?,
         None => None,
     };
-    ReactionSummary { counts, mine }
+    Ok(ReactionSummary { counts, mine })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeReactionRepo, FakeUserRepo};
+    use crate::test_support::{FakeReactionRepo, FakeUserRepo, FaultReactionRepo};
     use domain::TopicId;
 
     fn user_id() -> UserId {
@@ -94,7 +94,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let summary = summarize_reactions(&repo, Some(user_id()), target()).await;
+        let summary = summarize_reactions(&repo, Some(user_id()), target())
+            .await
+            .unwrap();
         assert_eq!(count_of(&summary, ReactionKind::Like), 1);
         assert_eq!(summary.mine, Some(ReactionKind::Like));
     }
@@ -124,7 +126,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let summary = summarize_reactions(&repo, Some(user_id()), target()).await;
+        let summary = summarize_reactions(&repo, Some(user_id()), target())
+            .await
+            .unwrap();
         assert_eq!(count_of(&summary, ReactionKind::Like), 0);
         assert_eq!(count_of(&summary, ReactionKind::Agree), 1);
         assert_eq!(summary.mine, Some(ReactionKind::Agree));
@@ -146,7 +150,9 @@ mod tests {
             .await
             .unwrap();
         }
-        let summary = summarize_reactions(&repo, Some(user_id()), target()).await;
+        let summary = summarize_reactions(&repo, Some(user_id()), target())
+            .await
+            .unwrap();
         assert_eq!(count_of(&summary, ReactionKind::Like), 2);
     }
 
@@ -175,7 +181,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let summary = summarize_reactions(&repo, Some(user_id()), target()).await;
+        let summary = summarize_reactions(&repo, Some(user_id()), target())
+            .await
+            .unwrap();
         assert_eq!(count_of(&summary, ReactionKind::Like), 1);
         assert_eq!(summary.mine, None);
     }
@@ -194,7 +202,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let summary = summarize_reactions(&repo, None, target()).await;
+        let summary = summarize_reactions(&repo, None, target()).await.unwrap();
         assert_eq!(count_of(&summary, ReactionKind::Like), 1);
         assert_eq!(summary.mine, None);
     }
@@ -214,8 +222,44 @@ mod tests {
         )
         .await
         .unwrap();
-        let summary = summarize_reactions(&repo, Some(user_id()), other_target).await;
+        let summary = summarize_reactions(&repo, Some(user_id()), other_target)
+            .await
+            .unwrap();
         assert_eq!(count_of(&summary, ReactionKind::Like), 0);
         assert_eq!(summary.mine, None);
+    }
+
+    #[tokio::test]
+    async fn a_reaction_that_cannot_be_read_is_a_storage_fault() {
+        let result = react(
+            &FaultReactionRepo,
+            &FakeUserRepo::new(),
+            author_id(),
+            user_id(),
+            target(),
+            ReactionKind::Like,
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_reaction_that_cannot_be_cleared_is_a_storage_fault() {
+        let result = clear_reaction(
+            &FaultReactionRepo,
+            &FakeUserRepo::new(),
+            author_id(),
+            user_id(),
+            target(),
+        )
+        .await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_reaction_summary_that_cannot_be_read_is_a_storage_fault() {
+        let result = summarize_reactions(&FaultReactionRepo, Some(user_id()), target()).await;
+        assert!(result.is_err());
     }
 }

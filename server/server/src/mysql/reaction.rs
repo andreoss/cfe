@@ -1,4 +1,4 @@
-use app::ReactionRepository;
+use app::{ReactionRepository, StorageError, StorageResult};
 use domain::{Reaction, ReactionKind, ReactionTarget, UserId};
 use sqlx::{FromRow, MySqlPool};
 
@@ -20,7 +20,7 @@ struct CountRow {
 
 #[async_trait::async_trait]
 impl ReactionRepository for MySqlReactionRepository {
-    async fn save(&self, reaction: &Reaction) {
+    async fn save(&self, reaction: &Reaction) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO reactions (user_id, target_kind, target_id, kind, created_at) \
              VALUES (?, ?, ?, ?, ?) \
@@ -33,10 +33,11 @@ impl ReactionRepository for MySqlReactionRepository {
         .bind(reaction.created_at())
         .execute(&self.pool)
         .await
-        .expect("insert reaction");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn delete(&self, user_id: UserId, target: ReactionTarget) {
+    async fn delete(&self, user_id: UserId, target: ReactionTarget) -> StorageResult<()> {
         sqlx::query(
             "DELETE FROM reactions WHERE user_id = ? AND target_kind = ? AND target_id = ?",
         )
@@ -45,11 +46,12 @@ impl ReactionRepository for MySqlReactionRepository {
         .bind(target.id())
         .execute(&self.pool)
         .await
-        .expect("delete reaction");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn counts(&self, target: ReactionTarget) -> Vec<(ReactionKind, u64)> {
-        sqlx::query_as::<_, CountRow>(
+    async fn counts(&self, target: ReactionTarget) -> StorageResult<Vec<(ReactionKind, u64)>> {
+        Ok(sqlx::query_as::<_, CountRow>(
             "SELECT kind, COUNT(*) AS total FROM reactions \
              WHERE target_kind = ? AND target_id = ? GROUP BY kind",
         )
@@ -57,17 +59,21 @@ impl ReactionRepository for MySqlReactionRepository {
         .bind(target.id())
         .fetch_all(&self.pool)
         .await
-        .expect("count reactions")
+        .map_err(StorageError::new)?
         .into_iter()
         .filter_map(|row| {
             ReactionKind::parse(&row.kind)
                 .ok()
                 .map(|kind| (kind, row.total as u64))
         })
-        .collect()
+        .collect())
     }
 
-    async fn find_mine(&self, user_id: UserId, target: ReactionTarget) -> Option<ReactionKind> {
+    async fn find_mine(
+        &self,
+        user_id: UserId,
+        target: ReactionTarget,
+    ) -> StorageResult<Option<ReactionKind>> {
         let kind: Option<String> = sqlx::query_scalar(
             "SELECT kind FROM reactions \
              WHERE user_id = ? AND target_kind = ? AND target_id = ?",
@@ -77,7 +83,7 @@ impl ReactionRepository for MySqlReactionRepository {
         .bind(target.id())
         .fetch_optional(&self.pool)
         .await
-        .expect("query own reaction");
-        kind.and_then(|k| ReactionKind::parse(&k).ok())
+        .map_err(StorageError::new)?;
+        Ok(kind.and_then(|k| ReactionKind::parse(&k).ok()))
     }
 }

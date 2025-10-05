@@ -1,4 +1,4 @@
-use app::PollRepository;
+use app::{PollRepository, StorageError, StorageResult};
 use domain::{Poll, PollId, PollOption, PollOptionId, Question, TopicId, UserId, Vote};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -35,7 +35,7 @@ struct CountRow {
 
 #[async_trait::async_trait]
 impl PollRepository for PgPollRepository {
-    async fn save(&self, poll: &Poll) {
+    async fn save(&self, poll: &Poll) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO polls (id, topic_id, question, created_at) VALUES ($1, $2, $3, $4)",
         )
@@ -45,7 +45,7 @@ impl PollRepository for PgPollRepository {
         .bind(poll.created_at())
         .execute(&self.pool)
         .await
-        .expect("insert poll");
+        .map_err(StorageError::new)?;
         for (position, option) in poll.options().iter().enumerate() {
             sqlx::query(
                 "INSERT INTO poll_options (id, poll_id, text, position) VALUES ($1, $2, $3, $4)",
@@ -56,25 +56,29 @@ impl PollRepository for PgPollRepository {
             .bind(position as i32)
             .execute(&self.pool)
             .await
-            .expect("insert poll option");
+            .map_err(StorageError::new)?;
         }
+        Ok(())
     }
 
-    async fn find_by_topic(&self, topic_id: TopicId) -> Option<Poll> {
+    async fn find_by_topic(&self, topic_id: TopicId) -> StorageResult<Option<Poll>> {
         let row = sqlx::query_as::<_, PollRow>(
             "SELECT id, topic_id, question, created_at FROM polls WHERE topic_id = $1",
         )
         .bind(topic_id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query poll")?;
+        .map_err(StorageError::new)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
         let options = sqlx::query_as::<_, OptionRow>(
             "SELECT id, text FROM poll_options WHERE poll_id = $1 ORDER BY position",
         )
         .bind(row.id)
         .fetch_all(&self.pool)
         .await
-        .expect("query poll options")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(|o| {
             PollOption::new(
@@ -83,7 +87,7 @@ impl PollRepository for PgPollRepository {
             )
         })
         .collect();
-        Some(
+        Ok(Some(
             Poll::new(
                 PollId::new(row.id),
                 TopicId::new(row.topic_id),
@@ -92,10 +96,10 @@ impl PollRepository for PgPollRepository {
                 row.created_at,
             )
             .expect("stored poll is valid"),
-        )
+        ))
     }
 
-    async fn save_vote(&self, vote: &Vote) {
+    async fn save_vote(&self, vote: &Vote) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO poll_votes (poll_id, user_id, option_id, created_at) \
              VALUES ($1, $2, $3, $4) \
@@ -108,11 +112,12 @@ impl PollRepository for PgPollRepository {
         .bind(vote.created_at())
         .execute(&self.pool)
         .await
-        .expect("insert vote");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn counts(&self, poll_id: PollId) -> Vec<(PollOptionId, u64)> {
-        sqlx::query_as::<_, CountRow>(
+    async fn counts(&self, poll_id: PollId) -> StorageResult<Vec<(PollOptionId, u64)>> {
+        Ok(sqlx::query_as::<_, CountRow>(
             "SELECT o.id AS option_id, COUNT(v.user_id) AS total \
              FROM poll_options o LEFT JOIN poll_votes v ON v.option_id = o.id \
              WHERE o.poll_id = $1 GROUP BY o.id, o.position ORDER BY o.position",
@@ -120,13 +125,17 @@ impl PollRepository for PgPollRepository {
         .bind(poll_id.as_uuid())
         .fetch_all(&self.pool)
         .await
-        .expect("count votes")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(|row| (PollOptionId::new(row.option_id), row.total as u64))
-        .collect()
+        .collect())
     }
 
-    async fn find_vote(&self, poll_id: PollId, user_id: UserId) -> Option<PollOptionId> {
+    async fn find_vote(
+        &self,
+        poll_id: PollId,
+        user_id: UserId,
+    ) -> StorageResult<Option<PollOptionId>> {
         let option_id: Option<uuid::Uuid> = sqlx::query_scalar(
             "SELECT option_id FROM poll_votes WHERE poll_id = $1 AND user_id = $2",
         )
@@ -134,7 +143,7 @@ impl PollRepository for PgPollRepository {
         .bind(user_id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query own vote");
-        option_id.map(PollOptionId::new)
+        .map_err(StorageError::new)?;
+        Ok(option_id.map(PollOptionId::new))
     }
 }

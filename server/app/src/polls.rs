@@ -13,6 +13,7 @@ pub enum CreatePollError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum VoteError {
+    Storage(StorageError),
     PollNotFound,
     UnknownOption,
 }
@@ -41,11 +42,16 @@ pub async fn create_poll(
     if topic.author_id() != author.id() {
         return Err(CreatePollError::NotTheAuthor);
     }
-    if polls.find_by_topic(topic_id).await.is_some() {
+    if polls
+        .find_by_topic(topic_id)
+        .await
+        .map_err(CreatePollError::Storage)?
+        .is_some()
+    {
         return Err(CreatePollError::AlreadyExists);
     }
     let poll = Poll::new(id, topic_id, question, options, now).map_err(CreatePollError::Invalid)?;
-    polls.save(&poll).await;
+    polls.save(&poll).await.map_err(CreatePollError::Storage)?;
     Ok(poll)
 }
 
@@ -59,13 +65,15 @@ pub async fn cast_vote(
     let poll = polls
         .find_by_topic(topic_id)
         .await
+        .map_err(VoteError::Storage)?
         .ok_or(VoteError::PollNotFound)?;
     if !poll.has_option(option_id) {
         return Err(VoteError::UnknownOption);
     }
     polls
         .save_vote(&Vote::new(poll.id(), option_id, voter.id(), now))
-        .await;
+        .await
+        .map_err(VoteError::Storage)?;
     Ok(())
 }
 
@@ -73,20 +81,22 @@ pub async fn poll_results(
     polls: &(impl PollRepository + ?Sized),
     viewer_id: Option<domain::UserId>,
     topic_id: TopicId,
-) -> Option<PollResults> {
-    let poll = polls.find_by_topic(topic_id).await?;
-    let counts = polls.counts(poll.id()).await;
+) -> Result<Option<PollResults>, StorageError> {
+    let Some(poll) = polls.find_by_topic(topic_id).await? else {
+        return Ok(None);
+    };
+    let counts = polls.counts(poll.id()).await?;
     let mine = match viewer_id {
-        Some(id) => polls.find_vote(poll.id(), id).await,
+        Some(id) => polls.find_vote(poll.id(), id).await?,
         None => None,
     };
-    Some(PollResults { poll, counts, mine })
+    Ok(Some(PollResults { poll, counts, mine }))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakePollRepo, FakeTopicRepo};
+    use crate::test_support::{FakePollRepo, FakeTopicRepo, FaultPollRepo};
     use domain::{Body, Email, SectionId, TagSet, Title, Topic, UserId, Username};
 
     fn author_id() -> UserId {
@@ -233,6 +243,7 @@ mod tests {
         .unwrap();
         let results = poll_results(&polls, Some(author_id()), topic().id())
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(count_for(&results, 1), 1);
         assert_eq!(results.mine, Some(option(1).id()));
@@ -256,6 +267,7 @@ mod tests {
         }
         let results = poll_results(&polls, Some(author_id()), topic().id())
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(count_for(&results, 1), 0);
         assert_eq!(count_for(&results, 2), 1);
@@ -278,7 +290,10 @@ mod tests {
             .await
             .unwrap();
         }
-        let results = poll_results(&polls, None, topic().id()).await.unwrap();
+        let results = poll_results(&polls, None, topic().id())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(count_for(&results, 1), 2);
         assert_eq!(results.mine, None);
     }
@@ -311,6 +326,47 @@ mod tests {
         )
         .await;
         assert_eq!(result, Err(VoteError::PollNotFound));
-        assert!(poll_results(&polls, None, topic().id()).await.is_none());
+        assert!(
+            poll_results(&polls, None, topic().id())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_poll_that_cannot_be_read_is_a_storage_fault() {
+        let topics = FakeTopicRepo::with(topic());
+        let result = create_poll(
+            &topics,
+            &FaultPollRepo,
+            &author(),
+            PollId::new(uuid::Uuid::from_u128(1)),
+            topic().id(),
+            Question::parse("Which one?").unwrap(),
+            options(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(CreatePollError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_vote_that_cannot_be_recorded_is_a_storage_fault() {
+        let result = cast_vote(
+            &FaultPollRepo,
+            &author(),
+            topic().id(),
+            option(1).id(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert_eq!(result, Err(VoteError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn poll_results_that_cannot_be_read_are_a_storage_fault() {
+        let result = poll_results(&FaultPollRepo, Some(author_id()), topic().id()).await;
+        assert!(result.is_err());
     }
 }

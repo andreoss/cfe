@@ -857,22 +857,24 @@ impl FakeReactionRepo {
 
 #[async_trait::async_trait]
 impl ReactionRepository for FakeReactionRepo {
-    async fn save(&self, reaction: &Reaction) {
+    async fn save(&self, reaction: &Reaction) -> StorageResult<()> {
         let mut all = self.reactions.lock().unwrap();
         all.retain(|r| !(r.user_id() == reaction.user_id() && r.target() == reaction.target()));
         all.push(reaction.clone());
+        Ok(())
     }
 
-    async fn delete(&self, user_id: UserId, target: ReactionTarget) {
+    async fn delete(&self, user_id: UserId, target: ReactionTarget) -> StorageResult<()> {
         self.reactions
             .lock()
             .unwrap()
             .retain(|r| !(r.user_id() == user_id && r.target() == target));
+        Ok(())
     }
 
-    async fn counts(&self, target: ReactionTarget) -> Vec<(ReactionKind, u64)> {
+    async fn counts(&self, target: ReactionTarget) -> StorageResult<Vec<(ReactionKind, u64)>> {
         let all = self.reactions.lock().unwrap();
-        ReactionKind::all()
+        Ok(ReactionKind::all()
             .into_iter()
             .filter_map(|kind| {
                 let count = all
@@ -881,16 +883,46 @@ impl ReactionRepository for FakeReactionRepo {
                     .count() as u64;
                 (count > 0).then_some((kind, count))
             })
-            .collect()
+            .collect())
     }
 
-    async fn find_mine(&self, user_id: UserId, target: ReactionTarget) -> Option<ReactionKind> {
-        self.reactions
+    async fn find_mine(
+        &self,
+        user_id: UserId,
+        target: ReactionTarget,
+    ) -> StorageResult<Option<ReactionKind>> {
+        Ok(self
+            .reactions
             .lock()
             .unwrap()
             .iter()
             .find(|r| r.user_id() == user_id && r.target() == target)
-            .map(|r| r.kind())
+            .map(|r| r.kind()))
+    }
+}
+
+pub struct FaultReactionRepo;
+
+#[async_trait::async_trait]
+impl ReactionRepository for FaultReactionRepo {
+    async fn save(&self, _reaction: &Reaction) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _user_id: UserId, _target: ReactionTarget) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn counts(&self, _target: ReactionTarget) -> StorageResult<Vec<(ReactionKind, u64)>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_mine(
+        &self,
+        _user_id: UserId,
+        _target: ReactionTarget,
+    ) -> StorageResult<Option<ReactionKind>> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -910,52 +942,85 @@ impl FakePollRepo {
 
 #[async_trait::async_trait]
 impl PollRepository for FakePollRepo {
-    async fn save(&self, poll: &Poll) {
+    async fn save(&self, poll: &Poll) -> StorageResult<()> {
+        self.polls
+            .lock()
+            .unwrap()
+            .retain(|p| p.topic_id() != poll.topic_id());
         self.polls.lock().unwrap().push(poll.clone());
+        Ok(())
     }
 
-    async fn find_by_topic(&self, topic_id: TopicId) -> Option<Poll> {
-        self.polls
+    async fn find_by_topic(&self, topic_id: TopicId) -> StorageResult<Option<Poll>> {
+        Ok(self
+            .polls
             .lock()
             .unwrap()
             .iter()
             .find(|p| p.topic_id() == topic_id)
-            .cloned()
+            .cloned())
     }
 
-    async fn save_vote(&self, vote: &Vote) {
-        let mut votes = self.votes.lock().unwrap();
-        votes.retain(|v| !(v.poll_id() == vote.poll_id() && v.user_id() == vote.user_id()));
-        votes.push(vote.clone());
+    async fn save_vote(&self, vote: &Vote) -> StorageResult<()> {
+        let mut all = self.votes.lock().unwrap();
+        all.retain(|v| !(v.poll_id() == vote.poll_id() && v.user_id() == vote.user_id()));
+        all.push(vote.clone());
+        Ok(())
     }
 
-    async fn counts(&self, poll_id: PollId) -> Vec<(PollOptionId, u64)> {
-        let votes = self.votes.lock().unwrap();
-        let polls = self.polls.lock().unwrap();
-        let poll = polls.iter().find(|p| p.id() == poll_id);
-        match poll {
-            Some(poll) => poll
-                .options()
-                .iter()
-                .map(|o| {
-                    let count = votes
-                        .iter()
-                        .filter(|v| v.poll_id() == poll_id && v.option_id() == o.id())
-                        .count() as u64;
-                    (o.id(), count)
-                })
-                .collect(),
-            None => Vec::new(),
+    async fn counts(&self, poll_id: PollId) -> StorageResult<Vec<(PollOptionId, u64)>> {
+        let all = self.votes.lock().unwrap();
+        let mut out: Vec<(PollOptionId, u64)> = Vec::new();
+        for vote in all.iter().filter(|v| v.poll_id() == poll_id) {
+            match out.iter_mut().find(|(id, _)| *id == vote.option_id()) {
+                Some(slot) => slot.1 += 1,
+                None => out.push((vote.option_id(), 1)),
+            }
         }
+        Ok(out)
     }
 
-    async fn find_vote(&self, poll_id: PollId, user_id: UserId) -> Option<PollOptionId> {
-        self.votes
+    async fn find_vote(
+        &self,
+        poll_id: PollId,
+        user_id: UserId,
+    ) -> StorageResult<Option<PollOptionId>> {
+        Ok(self
+            .votes
             .lock()
             .unwrap()
             .iter()
             .find(|v| v.poll_id() == poll_id && v.user_id() == user_id)
-            .map(|v| v.option_id())
+            .map(|v| v.option_id()))
+    }
+}
+
+pub struct FaultPollRepo;
+
+#[async_trait::async_trait]
+impl PollRepository for FaultPollRepo {
+    async fn save(&self, _poll: &Poll) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_topic(&self, _topic_id: TopicId) -> StorageResult<Option<Poll>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn save_vote(&self, _vote: &Vote) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn counts(&self, _poll_id: PollId) -> StorageResult<Vec<(PollOptionId, u64)>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_vote(
+        &self,
+        _poll_id: PollId,
+        _user_id: UserId,
+    ) -> StorageResult<Option<PollOptionId>> {
+        Err(StorageError::new("away"))
     }
 }
 

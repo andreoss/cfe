@@ -194,19 +194,27 @@ pub trait BookmarkRepository {
 
 #[async_trait::async_trait]
 pub trait PollRepository {
-    async fn save(&self, poll: &Poll);
-    async fn find_by_topic(&self, topic_id: TopicId) -> Option<Poll>;
-    async fn save_vote(&self, vote: &Vote);
-    async fn counts(&self, poll_id: PollId) -> Vec<(PollOptionId, u64)>;
-    async fn find_vote(&self, poll_id: PollId, user_id: UserId) -> Option<PollOptionId>;
+    async fn save(&self, poll: &Poll) -> StorageResult<()>;
+    async fn find_by_topic(&self, topic_id: TopicId) -> StorageResult<Option<Poll>>;
+    async fn save_vote(&self, vote: &Vote) -> StorageResult<()>;
+    async fn counts(&self, poll_id: PollId) -> StorageResult<Vec<(PollOptionId, u64)>>;
+    async fn find_vote(
+        &self,
+        poll_id: PollId,
+        user_id: UserId,
+    ) -> StorageResult<Option<PollOptionId>>;
 }
 
 #[async_trait::async_trait]
 pub trait ReactionRepository {
-    async fn save(&self, reaction: &Reaction);
-    async fn delete(&self, user_id: UserId, target: ReactionTarget);
-    async fn counts(&self, target: ReactionTarget) -> Vec<(ReactionKind, u64)>;
-    async fn find_mine(&self, user_id: UserId, target: ReactionTarget) -> Option<ReactionKind>;
+    async fn save(&self, reaction: &Reaction) -> StorageResult<()>;
+    async fn delete(&self, user_id: UserId, target: ReactionTarget) -> StorageResult<()>;
+    async fn counts(&self, target: ReactionTarget) -> StorageResult<Vec<(ReactionKind, u64)>>;
+    async fn find_mine(
+        &self,
+        user_id: UserId,
+        target: ReactionTarget,
+    ) -> StorageResult<Option<ReactionKind>>;
 }
 
 #[async_trait::async_trait]
