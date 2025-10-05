@@ -1,6 +1,6 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{opt_text, read_time, read_uuid, time_to_value, uuid_value};
-use app::VersionRepository;
+use app::{StorageError, StorageResult, VersionRepository};
 use domain::{Body, Title, UserId, Version, VersionId, VersionOf};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -56,24 +56,32 @@ fn to_version(row: VersionRow) -> Option<Version> {
     ))
 }
 
-async fn load_versions(db: &Db, sql: &'static str, params: Vec<Value>) -> Vec<Version> {
+async fn load_versions(
+    db: &Db,
+    sql: &'static str,
+    params: Vec<Value>,
+) -> StorageResult<Vec<Version>> {
     let rows: Vec<VersionRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(sql).expect("prepare versions");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(version_row(row))
                 })
-                .expect("query versions");
-            mapped.map(|r| r.expect("read version")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().filter_map(to_version).collect()
+        .await?;
+    Ok(rows.into_iter().filter_map(to_version).collect())
 }
 
 #[async_trait::async_trait]
 impl VersionRepository for SqliteVersionRepository {
-    async fn save(&self, version: &Version) {
+    async fn save(&self, version: &Version) -> StorageResult<()> {
         let params = vec![
             uuid_value(version.id().as_uuid()),
             Value::Text(version.of().as_str().to_owned()),
@@ -84,15 +92,15 @@ impl VersionRepository for SqliteVersionRepository {
             time_to_value(version.written_at()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO versions (id, subject_kind, subject_id, title, body, editor_id, \
                  written_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> Vec<Version> {
+    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> StorageResult<Vec<Version>> {
         let params = vec![Value::Text(of.as_str().to_owned()), uuid_value(subject_id)];
         load_versions(
             &self.db,
@@ -103,15 +111,15 @@ impl VersionRepository for SqliteVersionRepository {
         .await
     }
 
-    async fn find(&self, id: VersionId) -> Option<Version> {
-        load_versions(
+    async fn find(&self, id: VersionId) -> StorageResult<Option<Version>> {
+        Ok(load_versions(
             &self.db,
             "SELECT id, subject_kind, subject_id, title, body, editor_id, written_at \
              FROM versions WHERE id = ?",
             vec![uuid_value(id.as_uuid())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 }

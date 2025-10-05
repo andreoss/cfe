@@ -17,9 +17,10 @@ pub async fn topic_history(
         .await
         .map_err(HistoryError::Storage)?
         .ok_or(HistoryError::NotFound)?;
-    Ok(versions
+    versions
         .list_for(VersionOf::Topic, topic_id.as_uuid())
-        .await)
+        .await
+        .map_err(HistoryError::Storage)
 }
 
 pub async fn comment_history(
@@ -30,10 +31,12 @@ pub async fn comment_history(
     comments
         .find_by_id(comment_id)
         .await
+        .map_err(HistoryError::Storage)?
         .ok_or(HistoryError::NotFound)?;
-    Ok(versions
+    versions
         .list_for(VersionOf::Comment, comment_id.as_uuid())
-        .await)
+        .await
+        .map_err(HistoryError::Storage)
 }
 
 pub async fn what_changed(
@@ -41,14 +44,18 @@ pub async fn what_changed(
     from: VersionId,
     to: &str,
 ) -> Result<Vec<Change>, HistoryError> {
-    let earlier = versions.find(from).await.ok_or(HistoryError::NotFound)?;
+    let earlier = versions
+        .find(from)
+        .await
+        .map_err(HistoryError::Storage)?
+        .ok_or(HistoryError::NotFound)?;
     Ok(difference(earlier.body().as_str(), to))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeCommentRepo, FakeTopicRepo, FakeVersionRepo};
+    use crate::test_support::{FakeCommentRepo, FakeTopicRepo, FakeVersionRepo, FaultVersionRepo};
     use domain::{Body, Comment, SectionId, TagSet, Title, Topic, UserId};
     use time::OffsetDateTime;
 
@@ -103,10 +110,12 @@ mod tests {
         let topics = FakeTopicRepo::with(topic());
         versions
             .save(&version(1, VersionOf::Topic, topic().id().as_uuid(), "one"))
-            .await;
+            .await
+            .unwrap();
         versions
             .save(&version(2, VersionOf::Topic, topic().id().as_uuid(), "two"))
-            .await;
+            .await
+            .unwrap();
         let found = topic_history(&versions, &topics, topic().id())
             .await
             .unwrap();
@@ -118,10 +127,11 @@ mod tests {
         let versions = FakeVersionRepo::new();
         let topics = FakeTopicRepo::with(topic());
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         versions
             .save(&version(1, VersionOf::Topic, topic().id().as_uuid(), "one"))
-            .await;
+            .await
+            .unwrap();
         versions
             .save(&version(
                 2,
@@ -129,7 +139,8 @@ mod tests {
                 comment().id().as_uuid(),
                 "two",
             ))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(
             topic_history(&versions, &topics, topic().id())
                 .await
@@ -166,7 +177,8 @@ mod tests {
                 topic().id().as_uuid(),
                 "first line\nsecond line",
             ))
-            .await;
+            .await
+            .unwrap();
         let changes = what_changed(
             &versions,
             VersionId::new(uuid::Uuid::from_u128(1)),
@@ -182,6 +194,25 @@ mod tests {
                 Change::Added("second line changed".to_owned()),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn versions_that_cannot_be_read_are_refused() {
+        let topics = FakeTopicRepo::with(topic());
+        let comments = FakeCommentRepo::new();
+        comments.save(&comment()).await.unwrap();
+        assert!(matches!(
+            topic_history(&FaultVersionRepo, &topics, topic().id()).await,
+            Err(HistoryError::Storage(_))
+        ));
+        assert!(matches!(
+            comment_history(&FaultVersionRepo, &comments, comment().id()).await,
+            Err(HistoryError::Storage(_))
+        ));
+        assert!(matches!(
+            what_changed(&FaultVersionRepo, VersionId::new(uuid::Uuid::nil()), "x").await,
+            Err(HistoryError::Storage(_))
+        ));
     }
 
     #[tokio::test]

@@ -8,7 +8,9 @@ pub async fn list_comments_handler(
 ) -> Result<Json<PagedResponse<CommentResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let page = to_page(&params)?;
     let comments = state.backend.comments();
-    let list = list_comments(&*comments, TopicId::new(topic_id), page).await;
+    let list = list_comments(&*comments, TopicId::new(topic_id), page)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let ignored = match &viewer {
         Some(user) => {
             let enforcement = state.backend.enforcement();
@@ -92,7 +94,11 @@ pub async fn post_comment_handler(
         PostCommentError::Storage(_) => storage_unavailable(),
     })?;
     let already_told = match comment.parent_id() {
-        Some(parent_id) => comments.find_by_id(parent_id).await.map(|c| c.author_id()),
+        Some(parent_id) => comments
+            .find_by_id(parent_id)
+            .await
+            .map_err(|_| storage_unavailable())?
+            .map(|c| c.author_id()),
         None => Some(
             topics
                 .find_by_id(TopicId::new(topic_id))

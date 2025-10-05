@@ -1,4 +1,4 @@
-use app::CommentRepository;
+use app::{CommentRepository, StorageError, StorageResult};
 use domain::{
     Body, Comment, CommentId, Deletion, Page, Penalty, Reason, Revision, TopicId, UserId,
 };
@@ -76,7 +76,7 @@ fn to_comment(row: Row) -> Comment {
 
 #[async_trait::async_trait]
 impl CommentRepository for PgCommentRepository {
-    async fn save(&self, comment: &Comment) {
+    async fn save(&self, comment: &Comment) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO comments (id, topic_id, author_id, parent_id, body, created_at, \
              deletion_penalty) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -90,10 +90,11 @@ impl CommentRepository for PgCommentRepository {
         .bind(stored_penalty(comment.deletion()))
         .execute(&self.pool)
         .await
-        .expect("insert comment");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn update(&self, comment: &Comment) {
+    async fn update(&self, comment: &Comment) -> StorageResult<()> {
         sqlx::query(
             "UPDATE comments SET body = $2, deleted_reason = $3, deleted_by = $4, \
              deleted_at = $5, edited_by = $6, edited_at = $7, deletion_penalty = $8 \
@@ -109,22 +110,23 @@ impl CommentRepository for PgCommentRepository {
         .bind(stored_penalty(comment.deletion()))
         .execute(&self.pool)
         .await
-        .expect("update comment");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: CommentId) -> Option<Comment> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn find_by_id(&self, id: CommentId) -> StorageResult<Option<Comment>> {
+        let found = sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM comments WHERE id = $1"
         ))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_id")
-        .map(to_comment)
+        .map_err(StorageError::new)?;
+        Ok(found.map(to_comment))
     }
 
-    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> Vec<Comment> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> StorageResult<Vec<Comment>> {
+        let rows = sqlx::query_as::<_, Row>(&format!(
             "WITH RECURSIVE roots AS (\
              SELECT id FROM comments WHERE topic_id = $1 AND parent_id IS NULL \
              ORDER BY created_at ASC LIMIT $2 OFFSET $3\
@@ -142,20 +144,18 @@ impl CommentRepository for PgCommentRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query list_by_topic")
-        .into_iter()
-        .map(to_comment)
-        .collect()
+        .map_err(StorageError::new)?;
+        Ok(rows.into_iter().map(to_comment).collect())
     }
 
-    async fn count_roots(&self, topic_id: TopicId) -> u64 {
+    async fn count_roots(&self, topic_id: TopicId) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM comments WHERE topic_id = $1 AND parent_id IS NULL",
         )
         .bind(topic_id.as_uuid())
         .fetch_one(&self.pool)
         .await
-        .expect("count root comments");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }

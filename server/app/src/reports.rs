@@ -38,6 +38,7 @@ pub async fn report_content(
             let comment = comments
                 .find_by_id(comment_id)
                 .await
+                .map_err(ReportError::Storage)?
                 .ok_or(ReportError::TargetNotFound)?;
             if comment.topic_id() != topic_id {
                 return Err(ReportError::TargetNotFound);
@@ -174,7 +175,7 @@ mod tests {
 
     async fn env() -> (FakeReportRepo, FakeTopicRepo, FakeCommentRepo) {
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         (
             FakeReportRepo::new(),
             FakeTopicRepo::with(topic()),

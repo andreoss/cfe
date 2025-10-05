@@ -694,6 +694,38 @@ mod away_tests {
         }
     }
 
+    struct AwayComments;
+
+    #[async_trait::async_trait]
+    impl app::CommentRepository for AwayComments {
+        async fn save(&self, _comment: &domain::Comment) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn update(&self, _comment: &domain::Comment) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_id(
+            &self,
+            _id: domain::CommentId,
+        ) -> app::StorageResult<Option<domain::Comment>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_by_topic(
+            &self,
+            _topic_id: domain::TopicId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Comment>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_roots(&self, _topic_id: domain::TopicId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
     impl crate::backend::Backend for AwayBackend {
         fn sections(&self) -> Arc<dyn SectionRepository + Send + Sync> {
             Arc::new(AwaySections)
@@ -716,7 +748,7 @@ mod away_tests {
         }
 
         fn comments(&self) -> Arc<dyn app::CommentRepository + Send + Sync> {
-            self.inner.comments()
+            Arc::new(AwayComments)
         }
 
         fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
@@ -827,6 +859,32 @@ mod away_tests {
         let app = Router::new().route("/api/topics/{id}", get(get_topic_handler));
         let request = Request::builder()
             .uri("/api/topics/6f1e4a3c-0000-4000-8000-000000000001")
+            .header("content-type", "application/json")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.with_state(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_comment_query_against_unreachable_storage_answers_503() {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        let state = AppState {
+            backend: Arc::new(AwayBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        };
+        let app = Router::new().route(
+            "/api/topics/{id}/comments",
+            get(crate::handlers::writing::list_comments_handler),
+        );
+        let request = Request::builder()
+            .uri("/api/topics/6f1e4a3c-0000-4000-8000-000000000001/comments")
             .header("content-type", "application/json")
             .body(Body::empty())
             .unwrap();

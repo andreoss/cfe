@@ -49,7 +49,8 @@ pub async fn edit_topic(
             user.id(),
             now,
         ))
-        .await;
+        .await
+        .map_err(EditError::Storage)?;
     let edited = topic.with_edit(title, body, tags, Revision::new(user.id(), now));
     topics.update(&edited).await.map_err(EditError::Storage)?;
     Ok(edited)
@@ -67,6 +68,7 @@ pub async fn edit_comment(
     let comment = comments
         .find_by_id(comment_id)
         .await
+        .map_err(EditError::Storage)?
         .ok_or(EditError::NotFound)?;
     if !may_edit(user, comment.author_id()) {
         return Err(EditError::NotAuthorized);
@@ -84,9 +86,10 @@ pub async fn edit_comment(
             user.id(),
             now,
         ))
-        .await;
+        .await
+        .map_err(EditError::Storage)?;
     let edited = comment.with_edit(body, Revision::new(user.id(), now));
-    comments.update(&edited).await;
+    comments.update(&edited).await.map_err(EditError::Storage)?;
     Ok(edited)
 }
 
@@ -178,7 +181,8 @@ mod tests {
         .unwrap();
         let kept = versions
             .list_for(domain::VersionOf::Topic, topic().id().as_uuid())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].body().as_str(), "Old body");
         assert_eq!(kept[0].title().map(|t| t.as_str()), Some("Before"));
@@ -213,6 +217,7 @@ mod tests {
             versions
                 .list_for(domain::VersionOf::Topic, topic().id().as_uuid())
                 .await
+                .unwrap()
                 .is_empty()
         );
     }
@@ -321,7 +326,7 @@ mod tests {
     #[tokio::test]
     async fn author_edits_own_comment() {
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         let edited = edit_comment(
             &comments,
             &FakeVersionRepo::new(),
@@ -340,7 +345,7 @@ mod tests {
     #[tokio::test]
     async fn stranger_cannot_edit_someone_elses_comment() {
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         let result = edit_comment(
             &comments,
             &FakeVersionRepo::new(),
@@ -363,7 +368,10 @@ mod tests {
             OffsetDateTime::UNIX_EPOCH,
         );
         let comments = FakeCommentRepo::new();
-        comments.save(&comment().with_deletion(deletion)).await;
+        comments
+            .save(&comment().with_deletion(deletion))
+            .await
+            .unwrap();
         let result = edit_comment(
             &comments,
             &FakeVersionRepo::new(),

@@ -1,6 +1,7 @@
 use crate::paging::Paged;
 use crate::ports::{
-    CommentRepository, NotificationRepository, SectionRepository, StorageError, TopicRepository,
+    CommentRepository, NotificationRepository, SectionRepository, StorageError, StorageResult,
+    TopicRepository,
 };
 use domain::{Body, Comment, CommentId, Notification, NotificationId, Page, TopicId, User};
 use time::OffsetDateTime;
@@ -32,7 +33,10 @@ pub async fn post_comment(
         .await
         .map_err(PostCommentError::Storage)?
         .ok_or(PostCommentError::TopicNotFound)?;
-    let comment_count = comments.count_roots(topic_id).await;
+    let comment_count = comments
+        .count_roots(topic_id)
+        .await
+        .map_err(PostCommentError::Storage)?;
     let section = sections
         .find_by_id(topic.section_id())
         .await
@@ -49,6 +53,7 @@ pub async fn post_comment(
         let parent = comments
             .find_by_id(parent_id)
             .await
+            .map_err(PostCommentError::Storage)?
             .ok_or(PostCommentError::ParentNotFound)?;
         if parent.topic_id() != topic_id {
             return Err(PostCommentError::ParentInDifferentTopic);
@@ -56,7 +61,10 @@ pub async fn post_comment(
         recipient_id = parent.author_id();
     }
     let comment = Comment::new(id, topic_id, author.id(), parent_id, body, now);
-    comments.save(&comment).await;
+    comments
+        .save(&comment)
+        .await
+        .map_err(PostCommentError::Storage)?;
     if recipient_id != author.id() {
         notifications
             .save(&Notification::new(
@@ -76,17 +84,17 @@ pub async fn list_comments(
     comments: &(impl CommentRepository + ?Sized),
     topic_id: TopicId,
     page: Page,
-) -> Paged<Comment> {
-    let items = comments.list_by_topic(topic_id, page).await;
-    let total = comments.count_roots(topic_id).await;
-    Paged::new(items, page, total)
+) -> StorageResult<Paged<Comment>> {
+    let items = comments.list_by_topic(topic_id, page).await?;
+    let total = comments.count_roots(topic_id).await?;
+    Ok(Paged::new(items, page, total))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::{
-        FakeCommentRepo, FakeNotificationRepo, FakeSectionRepo, FakeTopicRepo,
+        FakeCommentRepo, FakeNotificationRepo, FakeSectionRepo, FakeTopicRepo, FaultCommentRepo,
     };
     use domain::{Email, Section, SectionId, Slug, TagSet, Title, Topic, User, UserId, Username};
 
@@ -148,6 +156,7 @@ mod tests {
         assert_eq!(
             list_comments(&comments, topic().id(), Page::first())
                 .await
+                .unwrap()
                 .items
                 .len(),
             1
@@ -300,7 +309,9 @@ mod tests {
             roots.push(root.id());
         }
 
-        let first = list_comments(&comments, topic().id(), Page::parse(1, 2).unwrap()).await;
+        let first = list_comments(&comments, topic().id(), Page::parse(1, 2).unwrap())
+            .await
+            .unwrap();
         assert_eq!(first.total, 3);
         assert_eq!(first.total_pages(), 2);
         assert!(first.has_next());
@@ -309,7 +320,9 @@ mod tests {
         assert!(first.items.iter().any(|c| c.parent_id() == Some(roots[0])));
         assert!(!first.items.iter().any(|c| c.id() == roots[2]));
 
-        let second = list_comments(&comments, topic().id(), Page::parse(2, 2).unwrap()).await;
+        let second = list_comments(&comments, topic().id(), Page::parse(2, 2).unwrap())
+            .await
+            .unwrap();
         assert_eq!(second.items.len(), 2);
         assert!(second.items.iter().any(|c| c.id() == roots[2]));
         assert!(second.items.iter().any(|c| c.parent_id() == Some(roots[2])));
@@ -379,6 +392,7 @@ mod tests {
         assert_eq!(
             list_comments(&comments, topic().id(), Page::first())
                 .await
+                .unwrap()
                 .items
                 .len(),
             2
@@ -423,7 +437,7 @@ mod tests {
             Body::parse("Elsewhere").unwrap(),
             OffsetDateTime::UNIX_EPOCH,
         );
-        comments.save(&foreign_parent).await;
+        comments.save(&foreign_parent).await.unwrap();
         let result = post_comment(
             &sections,
             &topics,
@@ -439,6 +453,37 @@ mod tests {
         )
         .await;
         assert_eq!(result, Err(PostCommentError::ParentInDifferentTopic));
+    }
+
+    #[tokio::test]
+    async fn a_comment_count_that_cannot_be_read_stops_the_post() {
+        let topics = FakeTopicRepo::with(topic());
+        let notifications = FakeNotificationRepo::new();
+        let sections = repo_with_section(&topic());
+        let result = post_comment(
+            &sections,
+            &topics,
+            &FaultCommentRepo,
+            &notifications,
+            CommentId::new(uuid::Uuid::nil()),
+            NotificationId::new(uuid::Uuid::new_v4()),
+            topic().id(),
+            &plain_user(uuid::Uuid::nil()),
+            None,
+            Body::parse("Nice topic!").unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(PostCommentError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn reading_comments_that_cannot_be_reached_is_refused() {
+        assert!(
+            list_comments(&FaultCommentRepo, topic().id(), Page::first())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
@@ -529,7 +574,8 @@ mod tests {
                     Body::parse("Seed").unwrap(),
                     OffsetDateTime::UNIX_EPOCH,
                 ))
-                .await;
+                .await
+                .unwrap();
         }
         let low = plain_user(uuid::Uuid::max());
         assert_eq!(

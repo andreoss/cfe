@@ -255,7 +255,7 @@ pub async fn topic_history_handler(
     let topics = state.backend.topics();
     let kept = topic_history(&*versions, &*topics, TopicId::new(id))
         .await
-        .map_err(|_| error(StatusCode::NOT_FOUND, "topic not found"))?;
+        .map_err(history_error)?;
     Ok(Json(version_responses(&state, kept).await?))
 }
 
@@ -288,7 +288,7 @@ pub async fn topic_difference_handler(
         topic.body().as_str(),
     )
     .await
-    .map_err(|_| error(StatusCode::NOT_FOUND, "version not found"))?;
+    .map_err(history_error)?;
     Ok(Json(
         changes
             .into_iter()
@@ -464,6 +464,13 @@ pub struct DescribeTagRequest {
 #[derive(Deserialize)]
 pub struct SynonymRequest {
     pub means: String,
+}
+
+fn history_error(e: app::HistoryError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        app::HistoryError::Storage(_) => storage_unavailable(),
+        app::HistoryError::NotFound => error(StatusCode::NOT_FOUND, "not found"),
+    }
 }
 
 fn tag_error(e: app::TagError) -> (StatusCode, Json<ErrorResponse>) {

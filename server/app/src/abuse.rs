@@ -145,13 +145,14 @@ pub async fn remove_posts_from_address(
                 }
             }
             PostRef::Comment(id) => {
-                if let Some(comment) = comments.find_by_id(id).await {
+                if let Some(comment) = comments.find_by_id(id).await.map_err(AbuseError::Storage)? {
                     if comment.is_deleted() {
                         continue;
                     }
                     comments
                         .update(&comment.with_deletion(deletion.clone()))
-                        .await;
+                        .await
+                        .map_err(AbuseError::Storage)?;
                     removed += 1;
                 }
             }
@@ -618,7 +619,7 @@ mod tests {
         );
         let topics = FakeTopicRepo::with(topic.clone());
         let comments = FakeCommentRepo::new();
-        comments.save(&comment).await;
+        comments.save(&comment).await.unwrap();
 
         record_post(
             &abuse,
@@ -665,6 +666,7 @@ mod tests {
             comments
                 .find_by_id(comment.id())
                 .await
+                .unwrap()
                 .unwrap()
                 .is_deleted()
         );

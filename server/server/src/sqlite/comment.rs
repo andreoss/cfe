@@ -1,9 +1,9 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    count, limit_value, offset_value, opt_text, opt_time, opt_uuid, penalty_value, read_opt_time,
-    read_opt_uuid, read_time, read_uuid, revision, time_to_value, uuid_value,
+    limit_value, offset_value, opt_text, opt_time, opt_uuid, penalty_value, read_opt_time,
+    read_opt_uuid, read_time, read_uuid, revision, time_to_value, try_count, uuid_value,
 };
-use app::CommentRepository;
+use app::{CommentRepository, StorageError, StorageResult};
 use domain::{Body, Comment, CommentId, Deletion, Page, Penalty, Reason, TopicId, UserId};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -77,24 +77,28 @@ pub fn to_comment(row: CommentRow) -> Comment {
     )
 }
 
-async fn load_comments(db: &Db, sql: String, params: Vec<Value>) -> Vec<Comment> {
+async fn load_comments(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<Comment>> {
     let rows: Vec<CommentRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare comments");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(comment_row(row))
                 })
-                .expect("query comments");
-            mapped.map(|r| r.expect("read comment")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().map(to_comment).collect()
+        .await?;
+    Ok(rows.into_iter().map(to_comment).collect())
 }
 
 #[async_trait::async_trait]
 impl CommentRepository for SqliteCommentRepository {
-    async fn save(&self, comment: &Comment) {
+    async fn save(&self, comment: &Comment) -> StorageResult<()> {
         let params = vec![
             uuid_value(comment.id().as_uuid()),
             uuid_value(comment.topic_id().as_uuid()),
@@ -105,15 +109,15 @@ impl CommentRepository for SqliteCommentRepository {
             penalty_value(comment.deletion()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO comments (id, topic_id, author_id, parent_id, body, created_at, \
                  deletion_penalty) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn update(&self, comment: &Comment) {
+    async fn update(&self, comment: &Comment) -> StorageResult<()> {
         let params = vec![
             Value::Text(comment.body().as_str().to_owned()),
             opt_text(comment.deletion().map(|d| d.reason().as_str())),
@@ -125,27 +129,27 @@ impl CommentRepository for SqliteCommentRepository {
             uuid_value(comment.id().as_uuid()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE comments SET body = ?, deleted_reason = ?, deleted_by = ?, \
                  deleted_at = ?, edited_by = ?, edited_at = ?, deletion_penalty = ? \
                  WHERE id = ?",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn find_by_id(&self, id: CommentId) -> Option<Comment> {
-        load_comments(
+    async fn find_by_id(&self, id: CommentId) -> StorageResult<Option<Comment>> {
+        Ok(load_comments(
             &self.db,
             format!("SELECT {COMMENT_COLUMNS} FROM comments WHERE id = ?"),
             vec![uuid_value(id.as_uuid())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> Vec<Comment> {
+    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> StorageResult<Vec<Comment>> {
         let params = vec![
             uuid_value(topic_id.as_uuid()),
             limit_value(page),
@@ -172,8 +176,8 @@ impl CommentRepository for SqliteCommentRepository {
         .await
     }
 
-    async fn count_roots(&self, topic_id: TopicId) -> u64 {
-        count(
+    async fn count_roots(&self, topic_id: TopicId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM comments WHERE topic_id = ? AND parent_id IS NULL",
             vec![uuid_value(topic_id.as_uuid())],

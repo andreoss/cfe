@@ -60,10 +60,14 @@ pub async fn delete_comment(
     let comment = comments
         .find_by_id(comment_id)
         .await
+        .map_err(DeleteError::Storage)?
         .ok_or(DeleteError::NotFound)?;
     let deletion = Deletion::new(moderator.id(), reason, penalty, now);
     let deleted = comment.with_deletion(deletion);
-    comments.update(&deleted).await;
+    comments
+        .update(&deleted)
+        .await
+        .map_err(DeleteError::Storage)?;
     reputation::apply_deletion(users, deleted.author_id(), penalty).await;
     Ok(deleted)
 }
@@ -104,10 +108,14 @@ pub async fn restore_comment(
     let comment = comments
         .find_by_id(comment_id)
         .await
+        .map_err(RestoreError::Storage)?
         .ok_or(RestoreError::NotFound)?;
     let deletion = comment.deletion().ok_or(RestoreError::NotDeleted)?.clone();
     let restored = comment.restored();
-    comments.update(&restored).await;
+    comments
+        .update(&restored)
+        .await
+        .map_err(RestoreError::Storage)?;
     reputation::give_back(users, restored.author_id(), deletion.penalty()).await;
     Ok(restored)
 }
@@ -212,7 +220,7 @@ mod tests {
     #[tokio::test]
     async fn moderator_can_delete_a_comment() {
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         let deleted = delete_comment(
             &comments,
             &FakeUserRepo::new(),
@@ -399,7 +407,7 @@ mod tests {
         let corrector = plain_user().with_role(domain::Role::Corrector);
         let topics = FakeTopicRepo::with(topic());
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         assert_eq!(
             delete_topic(
                 &topics,
@@ -431,7 +439,7 @@ mod tests {
     #[tokio::test]
     async fn plain_user_cannot_delete_a_comment() {
         let comments = FakeCommentRepo::new();
-        comments.save(&comment()).await;
+        comments.save(&comment()).await.unwrap();
         let result = delete_comment(
             &comments,
             &FakeUserRepo::new(),

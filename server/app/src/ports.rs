@@ -200,18 +200,18 @@ pub trait SearchRepository {
 
 #[async_trait::async_trait]
 pub trait VersionRepository {
-    async fn save(&self, version: &Version);
-    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> Vec<Version>;
-    async fn find(&self, id: VersionId) -> Option<Version>;
+    async fn save(&self, version: &Version) -> StorageResult<()>;
+    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> StorageResult<Vec<Version>>;
+    async fn find(&self, id: VersionId) -> StorageResult<Option<Version>>;
 }
 
 #[async_trait::async_trait]
 pub trait CommentRepository {
-    async fn save(&self, comment: &Comment);
-    async fn update(&self, comment: &Comment);
-    async fn find_by_id(&self, id: CommentId) -> Option<Comment>;
-    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> Vec<Comment>;
-    async fn count_roots(&self, topic_id: TopicId) -> u64;
+    async fn save(&self, comment: &Comment) -> StorageResult<()>;
+    async fn update(&self, comment: &Comment) -> StorageResult<()>;
+    async fn find_by_id(&self, id: CommentId) -> StorageResult<Option<Comment>>;
+    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> StorageResult<Vec<Comment>>;
+    async fn count_roots(&self, topic_id: TopicId) -> StorageResult<u64>;
 }
 
 pub struct Message {

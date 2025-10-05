@@ -1,4 +1,4 @@
-use app::VersionRepository;
+use app::{StorageError, StorageResult, VersionRepository};
 use domain::{Body, Title, UserId, Version, VersionId, VersionOf};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -44,7 +44,7 @@ fn to_version(row: VersionRow) -> Option<Version> {
 
 #[async_trait::async_trait]
 impl VersionRepository for PgVersionRepository {
-    async fn save(&self, version: &Version) {
+    async fn save(&self, version: &Version) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO versions (id, subject_kind, subject_id, title, body, editor_id, \
              written_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -58,11 +58,12 @@ impl VersionRepository for PgVersionRepository {
         .bind(version.written_at())
         .execute(&self.pool)
         .await
-        .expect("insert version");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> Vec<Version> {
-        sqlx::query_as::<_, VersionRow>(
+    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> StorageResult<Vec<Version>> {
+        let rows = sqlx::query_as::<_, VersionRow>(
             "SELECT id, subject_kind, subject_id, title, body, editor_id, written_at \
              FROM versions WHERE subject_kind = $1 AND subject_id = $2 ORDER BY written_at ASC",
         )
@@ -70,21 +71,19 @@ impl VersionRepository for PgVersionRepository {
         .bind(subject_id)
         .fetch_all(&self.pool)
         .await
-        .expect("query versions")
-        .into_iter()
-        .filter_map(to_version)
-        .collect()
+        .map_err(StorageError::new)?;
+        Ok(rows.into_iter().filter_map(to_version).collect())
     }
 
-    async fn find(&self, id: VersionId) -> Option<Version> {
-        sqlx::query_as::<_, VersionRow>(
+    async fn find(&self, id: VersionId) -> StorageResult<Option<Version>> {
+        let found = sqlx::query_as::<_, VersionRow>(
             "SELECT id, subject_kind, subject_id, title, body, editor_id, written_at \
              FROM versions WHERE id = $1",
         )
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query version")
-        .and_then(to_version)
+        .map_err(StorageError::new)?;
+        Ok(found.and_then(to_version))
     }
 }

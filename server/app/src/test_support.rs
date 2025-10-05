@@ -5,8 +5,9 @@ use crate::ports::{
     BookmarkRepository, Challenge, CommentRepository, EnforcementRepository, GroupRepository,
     InvitationRepository, MailTokenRepository, Mailer, Message, NotificationRepository,
     PasswordHasher, PollRepository, ReactionRepository, RemarkRepository, ReportRepository,
-    SearchRepository, SectionRepository, SessionRepository, StorageResult, TagRepository,
-    TokenDigest, TopicRepository, UserRepository, VersionRepository, WatchRepository,
+    SearchRepository, SectionRepository, SessionRepository, StorageError, StorageResult,
+    TagRepository, TokenDigest, TopicRepository, UserRepository, VersionRepository,
+    WatchRepository,
 };
 use domain::{
     Address, AddressBlock, AddressPost, Attachment, AttachmentId, Avatar, Ban, Body, Bookmark,
@@ -446,20 +447,22 @@ impl FakeCommentRepo {
 
 #[async_trait::async_trait]
 impl CommentRepository for FakeCommentRepo {
-    async fn save(&self, comment: &Comment) {
+    async fn save(&self, comment: &Comment) -> StorageResult<()> {
         self.comments.lock().unwrap().push(comment.clone());
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: CommentId) -> Option<Comment> {
-        self.comments
+    async fn find_by_id(&self, id: CommentId) -> StorageResult<Option<Comment>> {
+        Ok(self
+            .comments
             .lock()
             .unwrap()
             .iter()
             .find(|c| c.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> Vec<Comment> {
+    async fn list_by_topic(&self, topic_id: TopicId, page: Page) -> StorageResult<Vec<Comment>> {
         let all = self.comments.lock().unwrap();
         let roots: Vec<CommentId> = all
             .iter()
@@ -468,7 +471,8 @@ impl CommentRepository for FakeCommentRepo {
             .take(page.limit() as usize)
             .map(|c| c.id())
             .collect();
-        all.iter()
+        Ok(all
+            .iter()
             .filter(|c| {
                 c.topic_id() == topic_id
                     && match c.parent_id() {
@@ -477,23 +481,71 @@ impl CommentRepository for FakeCommentRepo {
                     }
             })
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_roots(&self, topic_id: TopicId) -> u64 {
-        self.comments
+    async fn count_roots(&self, topic_id: TopicId) -> StorageResult<u64> {
+        Ok(self
+            .comments
             .lock()
             .unwrap()
             .iter()
             .filter(|c| c.topic_id() == topic_id && c.parent_id().is_none())
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn update(&self, comment: &Comment) {
+    async fn update(&self, comment: &Comment) -> StorageResult<()> {
         let mut comments = self.comments.lock().unwrap();
         if let Some(existing) = comments.iter_mut().find(|c| c.id() == comment.id()) {
             *existing = comment.clone();
         }
+        Ok(())
+    }
+}
+
+pub struct FaultCommentRepo;
+
+#[async_trait::async_trait]
+impl CommentRepository for FaultCommentRepo {
+    async fn save(&self, _comment: &Comment) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_id(&self, _id: CommentId) -> StorageResult<Option<Comment>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_by_topic(&self, _topic_id: TopicId, _page: Page) -> StorageResult<Vec<Comment>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_roots(&self, _topic_id: TopicId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn update(&self, _comment: &Comment) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+}
+
+pub struct FaultVersionRepo;
+
+#[async_trait::async_trait]
+impl VersionRepository for FaultVersionRepo {
+    async fn save(&self, _version: &Version) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_for(
+        &self,
+        _of: VersionOf,
+        _subject_id: uuid::Uuid,
+    ) -> StorageResult<Vec<Version>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find(&self, _id: VersionId) -> StorageResult<Option<Version>> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1668,27 +1720,30 @@ impl FakeVersionRepo {
 
 #[async_trait::async_trait]
 impl VersionRepository for FakeVersionRepo {
-    async fn save(&self, version: &Version) {
+    async fn save(&self, version: &Version) -> StorageResult<()> {
         self.versions.lock().unwrap().push(version.clone());
+        Ok(())
     }
 
-    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> Vec<Version> {
-        self.versions
+    async fn list_for(&self, of: VersionOf, subject_id: uuid::Uuid) -> StorageResult<Vec<Version>> {
+        Ok(self
+            .versions
             .lock()
             .unwrap()
             .iter()
             .filter(|v| v.of() == of && v.subject_id() == subject_id)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn find(&self, id: VersionId) -> Option<Version> {
-        self.versions
+    async fn find(&self, id: VersionId) -> StorageResult<Option<Version>> {
+        Ok(self
+            .versions
             .lock()
             .unwrap()
             .iter()
             .find(|v| v.id() == id)
-            .cloned()
+            .cloned())
     }
 }
 

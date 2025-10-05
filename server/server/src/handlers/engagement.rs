@@ -42,6 +42,7 @@ async fn reaction_target(
             let comment = comments
                 .find_by_id(CommentId::new(id))
                 .await
+                .map_err(|_| storage_unavailable())?
                 .ok_or_else(|| error(StatusCode::NOT_FOUND, "comment not found"))?;
             if comment.topic_id() != TopicId::new(topic_id) {
                 return Err(error(
