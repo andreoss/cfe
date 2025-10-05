@@ -94,7 +94,7 @@ pub trait GroupRepository {
 
 #[async_trait::async_trait]
 pub trait ActivityRepository {
-    async fn recent(&self, limit: u32) -> Vec<ContentItem>;
+    async fn recent(&self, limit: u32) -> StorageResult<Vec<ContentItem>>;
 }
 
 #[async_trait::async_trait]
@@ -233,7 +233,7 @@ pub trait NotificationRepository {
 
 #[async_trait::async_trait]
 pub trait SearchRepository {
-    async fn search(&self, criteria: &Criteria) -> Vec<ContentItem>;
+    async fn search(&self, criteria: &Criteria) -> StorageResult<Vec<ContentItem>>;
 }
 
 #[async_trait::async_trait]

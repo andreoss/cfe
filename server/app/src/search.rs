@@ -1,17 +1,17 @@
-use crate::ports::SearchRepository;
+use crate::ports::{SearchRepository, StorageError};
 use domain::{ContentItem, Criteria};
 
 pub async fn search(
     repo: &(impl SearchRepository + ?Sized),
     criteria: &Criteria,
-) -> Vec<ContentItem> {
+) -> Result<Vec<ContentItem>, StorageError> {
     repo.search(criteria).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::FakeSearchRepo;
+    use crate::test_support::{FakeSearchRepo, FaultSearchRepo};
     use domain::{
         Body, Comment, CommentId, Order, Query, Scope, SectionId, TagSet, Title, Topic, TopicId,
         UserId,
@@ -55,7 +55,7 @@ mod tests {
             ContentItem::Topic(topic("Ports and adapters", "A note on layering")),
             ContentItem::Comment(comment("Adapters keep the domain clean")),
         ]);
-        let hits = search(&repo, &anything("adapters")).await;
+        let hits = search(&repo, &anything("adapters")).await.unwrap();
         assert_eq!(hits.len(), 2);
         assert!(matches!(hits[0], ContentItem::Topic(_)));
         assert!(matches!(hits[1], ContentItem::Comment(_)));
@@ -64,14 +64,14 @@ mod tests {
     #[tokio::test]
     async fn returns_nothing_when_there_is_no_match() {
         let repo = FakeSearchRepo::with(Vec::new());
-        let hits = search(&repo, &anything("nothing")).await;
+        let hits = search(&repo, &anything("nothing")).await.unwrap();
         assert!(hits.is_empty());
     }
 
     #[tokio::test]
     async fn passes_the_query_through_to_the_repository() {
         let repo = FakeSearchRepo::with(Vec::new());
-        search(&repo, &anything("layering")).await;
+        search(&repo, &anything("layering")).await.unwrap();
         assert_eq!(repo.last_query(), Some("layering".to_owned()));
     }
 
@@ -86,7 +86,7 @@ mod tests {
             Scope::Topics,
             Order::Relevance,
         );
-        let hits = search(&repo, &criteria).await;
+        let hits = search(&repo, &criteria).await.unwrap();
         assert_eq!(hits.len(), 1);
         assert!(matches!(hits[0], ContentItem::Topic(_)));
     }
@@ -102,8 +102,14 @@ mod tests {
             Scope::Comments,
             Order::Relevance,
         );
-        let hits = search(&repo, &criteria).await;
+        let hits = search(&repo, &criteria).await.unwrap();
         assert_eq!(hits.len(), 1);
         assert!(matches!(hits[0], ContentItem::Comment(_)));
+    }
+
+    #[tokio::test]
+    async fn a_search_that_cannot_be_run_is_a_storage_fault() {
+        let result = search(&FaultSearchRepo, &anything("layering")).await;
+        assert_eq!(result, Err(StorageError::new("away")));
     }
 }

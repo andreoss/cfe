@@ -218,21 +218,6 @@ pub fn to_topic(row: TopicRow, tags: TagSet) -> Topic {
     .with_lifecycle(row.draft, row.sticky, row.off_front, row.resolved)
 }
 
-pub async fn tags_for(db: &Db, topic_id: uuid::Uuid) -> TagSet {
-    let tags: Vec<String> = db
-        .call(move |conn| {
-            let mut stmt = conn
-                .prepare("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY position")
-                .expect("prepare tags");
-            let rows = stmt
-                .query_map([uuid_value(topic_id)], |row| row.get::<_, String>(0))
-                .expect("query tags");
-            rows.map(|r| r.expect("read tag")).collect()
-        })
-        .await;
-    TagSet::parse(&tags).expect("stored tags are valid")
-}
-
 pub async fn try_tags_for(db: &Db, topic_id: uuid::Uuid) -> StorageResult<TagSet> {
     let tags: Vec<String> = db
         .try_call(move |conn| {

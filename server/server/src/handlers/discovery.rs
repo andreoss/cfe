@@ -133,6 +133,7 @@ pub async fn search_handler(
     let repo = state.backend.search();
     let hits: Vec<ContentItem> = search(&*repo, &criteria)
         .await
+        .map_err(|_| storage_unavailable())?
         .into_iter()
         .filter(|hit| match hit {
             ContentItem::Topic(topic) => app::visible_to(topic, None),

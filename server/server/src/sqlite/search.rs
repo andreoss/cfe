@@ -1,8 +1,8 @@
 use crate::ranking::{SEARCH_LIMIT, arrange};
 use crate::sqlite::comment::{COMMENT_COLUMNS, CommentRow, comment_row, to_comment};
 use crate::sqlite::conn::Db;
-use crate::sqlite::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic, topic_row};
-use app::SearchRepository;
+use crate::sqlite::topic::{TOPIC_COLUMNS, TopicRow, to_topic, topic_row, try_tags_for};
+use app::{SearchRepository, StorageResult};
 use domain::{ContentItem, Criteria, Order};
 use rusqlite::types::Value;
 
@@ -39,7 +39,7 @@ const TOPIC_RANK: &str = "CASE WHEN lower(title) LIKE ? ESCAPE '\\' THEN 2 ELSE 
 
 #[async_trait::async_trait]
 impl SearchRepository for SqliteSearchRepository {
-    async fn search(&self, criteria: &Criteria) -> Vec<ContentItem> {
+    async fn search(&self, criteria: &Criteria) -> StorageResult<Vec<ContentItem>> {
         let pattern = like_pattern(criteria.query().as_str());
         let order = criteria.order();
         let topic_rows: Vec<(i32, TopicRow)> = if criteria.scope().covers_topics() {
@@ -102,15 +102,15 @@ impl SearchRepository for SqliteSearchRepository {
 
         let mut ranked = Vec::with_capacity(topic_rows.len() + comment_rows.len());
         for (rank, row) in topic_rows {
-            let tags = tags_for(&self.db, row.id).await;
+            let tags = try_tags_for(&self.db, row.id).await?;
             ranked.push((rank, ContentItem::Topic(to_topic(row, tags))));
         }
         for row in comment_rows {
             ranked.push((1, ContentItem::Comment(to_comment(row))));
         }
-        arrange(order, ranked, |a, b| {
+        Ok(arrange(order, ranked, |a, b| {
             b.0.cmp(&a.0).then(b.1.written_at().cmp(&a.1.written_at()))
-        })
+        }))
     }
 }
 

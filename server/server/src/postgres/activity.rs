@@ -1,5 +1,5 @@
 use crate::postgres::topic::{SELECT_COLUMNS, TopicRow, to_topic};
-use app::ActivityRepository;
+use app::{ActivityRepository, StorageError, StorageResult};
 use domain::{Body, Comment, CommentId, ContentItem, Revision, TopicId, UserId};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -37,7 +37,7 @@ fn revision(by: Option<uuid::Uuid>, at: Option<OffsetDateTime>) -> Option<Revisi
 
 #[async_trait::async_trait]
 impl ActivityRepository for PgActivityRepository {
-    async fn recent(&self, limit: u32) -> Vec<ContentItem> {
+    async fn recent(&self, limit: u32) -> StorageResult<Vec<ContentItem>> {
         let bound = limit as i64;
         let topic_rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM topics WHERE deleted_at IS NULL \
@@ -46,7 +46,7 @@ impl ActivityRepository for PgActivityRepository {
         .bind(bound)
         .fetch_all(&self.pool)
         .await
-        .expect("query recent topics");
+        .map_err(StorageError::new)?;
 
         let comment_rows = sqlx::query_as::<_, CommentRow>(
             "SELECT id, topic_id, author_id, parent_id, body, created_at, edited_by, edited_at \
@@ -55,7 +55,7 @@ impl ActivityRepository for PgActivityRepository {
         .bind(bound)
         .fetch_all(&self.pool)
         .await
-        .expect("query recent comments");
+        .map_err(StorageError::new)?;
 
         let mut dated: Vec<(OffsetDateTime, ContentItem)> = Vec::new();
         for row in topic_rows {
@@ -78,6 +78,6 @@ impl ActivityRepository for PgActivityRepository {
                 )),
             ));
         }
-        crate::ranking::newest_first(dated, limit)
+        Ok(crate::ranking::newest_first(dated, limit))
     }
 }

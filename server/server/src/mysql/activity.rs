@@ -1,6 +1,6 @@
 use crate::mysql::comment::{COMMENT_COLUMNS, CommentRow, to_comment};
 use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic};
-use app::ActivityRepository;
+use app::{ActivityRepository, StorageError, StorageResult};
 use domain::ContentItem;
 use sqlx::MySqlPool;
 use time::OffsetDateTime;
@@ -17,7 +17,7 @@ impl MySqlActivityRepository {
 
 #[async_trait::async_trait]
 impl ActivityRepository for MySqlActivityRepository {
-    async fn recent(&self, limit: u32) -> Vec<ContentItem> {
+    async fn recent(&self, limit: u32) -> StorageResult<Vec<ContentItem>> {
         let bound = limit as i64;
         let topic_rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {TOPIC_COLUMNS} FROM topics \
@@ -26,7 +26,7 @@ impl ActivityRepository for MySqlActivityRepository {
         .bind(bound)
         .fetch_all(&self.pool)
         .await
-        .expect("query recent topics");
+        .map_err(StorageError::new)?;
 
         let comment_rows = sqlx::query_as::<_, CommentRow>(&format!(
             "SELECT {COMMENT_COLUMNS} FROM comments \
@@ -35,7 +35,7 @@ impl ActivityRepository for MySqlActivityRepository {
         .bind(bound)
         .fetch_all(&self.pool)
         .await
-        .expect("query recent comments");
+        .map_err(StorageError::new)?;
 
         let mut dated: Vec<(OffsetDateTime, ContentItem)> = Vec::new();
         for row in topic_rows {
@@ -47,6 +47,6 @@ impl ActivityRepository for MySqlActivityRepository {
             let created_at = row.created_at;
             dated.push((created_at, ContentItem::Comment(to_comment(row))));
         }
-        crate::ranking::newest_first(dated, limit)
+        Ok(crate::ranking::newest_first(dated, limit))
     }
 }

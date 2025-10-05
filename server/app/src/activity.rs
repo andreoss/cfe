@@ -7,7 +7,7 @@ pub async fn recent_activity(
     viewer_id: Option<UserId>,
     limit: u32,
 ) -> StorageResult<Vec<ContentItem>> {
-    let items = activity.recent(limit).await;
+    let items = activity.recent(limit).await?;
     let ignored = match viewer_id {
         Some(id) => enforcement.list_ignored(id).await?,
         None => Vec::new(),
@@ -31,7 +31,7 @@ pub async fn recent_activity(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeActivityRepo, FakeEnforcementRepo};
+    use crate::test_support::{FakeActivityRepo, FakeEnforcementRepo, FaultActivityRepo};
     use domain::{Body, Comment, CommentId, SectionId, TagSet, Title, Topic, TopicId};
     use time::OffsetDateTime;
 
@@ -118,5 +118,12 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(items.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn an_activity_feed_that_cannot_be_read_is_a_storage_fault() {
+        let result =
+            recent_activity(&FaultActivityRepo, &FakeEnforcementRepo::new(), None, 20).await;
+        assert_eq!(result, Err(crate::ports::StorageError::new("away")));
     }
 }

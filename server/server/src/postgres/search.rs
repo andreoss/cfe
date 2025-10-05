@@ -1,6 +1,6 @@
 use crate::postgres::topic::{SELECT_COLUMNS, TopicRow, to_topic};
 use crate::ranking::{SEARCH_LIMIT, arrange};
-use app::SearchRepository;
+use app::{SearchRepository, StorageError, StorageResult};
 use domain::{Body, Comment, CommentId, ContentItem, Criteria, Order, Revision, TopicId, UserId};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -54,7 +54,7 @@ fn ordering(order: Order) -> &'static str {
 
 #[async_trait::async_trait]
 impl SearchRepository for PgSearchRepository {
-    async fn search(&self, criteria: &Criteria) -> Vec<ContentItem> {
+    async fn search(&self, criteria: &Criteria) -> StorageResult<Vec<ContentItem>> {
         let query = criteria.query();
         let by = ordering(criteria.order());
         let topic_rows = if criteria.scope().covers_topics() {
@@ -71,7 +71,7 @@ impl SearchRepository for PgSearchRepository {
             .bind(SEARCH_LIMIT)
             .fetch_all(&self.pool)
             .await
-            .expect("query search topics")
+            .map_err(StorageError::new)?
         } else {
             Vec::new()
         };
@@ -90,7 +90,7 @@ impl SearchRepository for PgSearchRepository {
             .bind(SEARCH_LIMIT)
             .fetch_all(&self.pool)
             .await
-            .expect("query search comments")
+            .map_err(StorageError::new)?
         } else {
             Vec::new()
         };
@@ -112,6 +112,8 @@ impl SearchRepository for PgSearchRepository {
             ));
             ranked.push((row.rank, hit));
         }
-        arrange(criteria.order(), ranked, |a, b| b.0.total_cmp(&a.0))
+        Ok(arrange(criteria.order(), ranked, |a, b| {
+            b.0.total_cmp(&a.0)
+        }))
     }
 }

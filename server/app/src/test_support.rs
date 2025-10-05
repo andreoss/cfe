@@ -606,16 +606,26 @@ impl FakeSearchRepo {
 
 #[async_trait::async_trait]
 impl SearchRepository for FakeSearchRepo {
-    async fn search(&self, criteria: &Criteria) -> Vec<ContentItem> {
+    async fn search(&self, criteria: &Criteria) -> StorageResult<Vec<ContentItem>> {
         *self.last_query.lock().unwrap() = Some(criteria.query().as_str().to_owned());
-        self.hits
+        Ok(self
+            .hits
             .iter()
             .filter(|hit| match hit {
                 ContentItem::Topic(_) => criteria.scope().covers_topics(),
                 ContentItem::Comment(_) => criteria.scope().covers_comments(),
             })
             .cloned()
-            .collect()
+            .collect())
+    }
+}
+
+pub struct FaultSearchRepo;
+
+#[async_trait::async_trait]
+impl SearchRepository for FaultSearchRepo {
+    async fn search(&self, _criteria: &Criteria) -> StorageResult<Vec<ContentItem>> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1227,9 +1237,18 @@ impl FakeActivityRepo {
 
 #[async_trait::async_trait]
 impl ActivityRepository for FakeActivityRepo {
-    async fn recent(&self, limit: u32) -> Vec<ContentItem> {
+    async fn recent(&self, limit: u32) -> StorageResult<Vec<ContentItem>> {
         *self.last_limit.lock().unwrap() = Some(limit);
-        self.items.clone()
+        Ok(self.items.clone())
+    }
+}
+
+pub struct FaultActivityRepo;
+
+#[async_trait::async_trait]
+impl ActivityRepository for FaultActivityRepo {
+    async fn recent(&self, _limit: u32) -> StorageResult<Vec<ContentItem>> {
+        Err(StorageError::new("away"))
     }
 }
 

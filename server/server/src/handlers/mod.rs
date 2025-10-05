@@ -814,7 +814,7 @@ mod away_tests {
         }
 
         fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
-            self.inner.search()
+            Arc::new(AwaySearch)
         }
 
         fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
@@ -1039,7 +1039,7 @@ mod away_tests {
         }
 
         fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
-            self.inner.search()
+            Arc::new(AwaySearch)
         }
 
         fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
@@ -1323,7 +1323,7 @@ mod away_tests {
         }
 
         fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
-            self.inner.search()
+            Arc::new(AwaySearch)
         }
 
         fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
@@ -1542,6 +1542,18 @@ mod away_tests {
             _issuer_id: domain::UserId,
             _now: time::OffsetDateTime,
         ) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwaySearch;
+
+    #[async_trait::async_trait]
+    impl app::SearchRepository for AwaySearch {
+        async fn search(
+            &self,
+            _criteria: &domain::Criteria,
+        ) -> app::StorageResult<Vec<domain::ContentItem>> {
             Err(app::StorageError::new("away"))
         }
     }
@@ -1811,6 +1823,23 @@ mod away_tests {
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
 
+    #[tokio::test]
+    async fn a_search_that_cannot_be_run_answers_503() {
+        let state = away_engagement_state().await;
+        let app = Router::new().route("/api/search", get(search_handler));
+        let response = app
+            .with_state(state)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/search?q=layering")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
     struct AwayEnforcement;
 
     #[async_trait::async_trait]
@@ -1955,7 +1984,7 @@ mod away_tests {
         }
 
         fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
-            self.inner.search()
+            Arc::new(AwaySearch)
         }
 
         fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
