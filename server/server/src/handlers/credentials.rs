@@ -177,7 +177,9 @@ pub async fn deregister_handler(
     let users = state.backend.users();
     let sessions = state.backend.sessions();
     let avatars = state.backend.avatars();
-    clear_avatar(&*avatars, current.id()).await;
+    clear_avatar(&*avatars, current.id())
+        .await
+        .map_err(|_| storage_unavailable())?;
     let gone = deregister(&*users, &*sessions, &current, OffsetDateTime::now_utc())
         .await
         .map_err(|_| storage_unavailable())?;
@@ -210,15 +212,19 @@ pub async fn upload_avatar_handler(
         }
     })?;
     let avatars = state.backend.avatars();
-    set_avatar(&*avatars, current.id(), avatar).await;
+    set_avatar(&*avatars, current.id(), avatar)
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(Json(AvatarStateResponse { has_avatar: true }))
 }
 
 pub async fn delete_avatar_handler(
     State(state): State<AppState>,
     CurrentUser(current): CurrentUser,
-) -> Json<AvatarStateResponse> {
+) -> Result<Json<AvatarStateResponse>, (StatusCode, Json<ErrorResponse>)> {
     let avatars = state.backend.avatars();
-    clear_avatar(&*avatars, current.id()).await;
-    Json(AvatarStateResponse { has_avatar: false })
+    clear_avatar(&*avatars, current.id())
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(Json(AvatarStateResponse { has_avatar: false }))
 }

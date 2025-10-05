@@ -1,6 +1,6 @@
 use crate::sqlite::conn::Db;
-use crate::sqlite::topic::{count, read_time, read_uuid, time_to_value, uuid_value};
-use app::AttachmentRepository;
+use crate::sqlite::topic::{read_time, read_uuid, time_to_value, try_count, uuid_value};
+use app::{AttachmentRepository, StorageError, StorageResult};
 use domain::{Attachment, AttachmentId, ImageFormat, TopicId, UserId};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -50,24 +50,32 @@ fn to_attachment(row: AttachmentRow) -> Option<Attachment> {
     ))
 }
 
-async fn load_attachments(db: &Db, sql: String, params: Vec<Value>) -> Vec<Attachment> {
+async fn load_attachments(
+    db: &Db,
+    sql: String,
+    params: Vec<Value>,
+) -> StorageResult<Vec<Attachment>> {
     let rows: Vec<AttachmentRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare attachments");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(attachment_row(row))
                 })
-                .expect("query attachments");
-            mapped.map(|r| r.expect("read attachment")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().filter_map(to_attachment).collect()
+        .await?;
+    Ok(rows.into_iter().filter_map(to_attachment).collect())
 }
 
 #[async_trait::async_trait]
 impl AttachmentRepository for SqliteAttachmentRepository {
-    async fn save(&self, attachment: &Attachment) {
+    async fn save(&self, attachment: &Attachment) -> StorageResult<()> {
         let params = vec![
             uuid_value(attachment.id().as_uuid()),
             uuid_value(attachment.topic_id().as_uuid()),
@@ -77,27 +85,27 @@ impl AttachmentRepository for SqliteAttachmentRepository {
             time_to_value(attachment.uploaded_at()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO attachments \
                  (id, topic_id, content_type, bytes, uploaded_by, uploaded_at) \
                  VALUES (?, ?, ?, ?, ?, ?)",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn find(&self, id: AttachmentId) -> Option<Attachment> {
-        load_attachments(
+    async fn find(&self, id: AttachmentId) -> StorageResult<Option<Attachment>> {
+        Ok(load_attachments(
             &self.db,
             format!("SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE id = ?"),
             vec![uuid_value(id.as_uuid())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list_for(&self, topic_id: TopicId) -> Vec<Attachment> {
+    async fn list_for(&self, topic_id: TopicId) -> StorageResult<Vec<Attachment>> {
         load_attachments(
             &self.db,
             format!(
@@ -109,8 +117,8 @@ impl AttachmentRepository for SqliteAttachmentRepository {
         .await
     }
 
-    async fn count_for(&self, topic_id: TopicId) -> u64 {
-        count(
+    async fn count_for(&self, topic_id: TopicId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM attachments WHERE topic_id = ?",
             vec![uuid_value(topic_id.as_uuid())],
@@ -118,12 +126,12 @@ impl AttachmentRepository for SqliteAttachmentRepository {
         .await
     }
 
-    async fn delete(&self, id: AttachmentId) {
+    async fn delete(&self, id: AttachmentId) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "DELETE FROM attachments WHERE id = ?",
                 vec![uuid_value(id.as_uuid())],
             )
-            .await;
+            .await
     }
 }

@@ -900,26 +900,46 @@ impl FakeAvatarRepo {
 
 #[async_trait::async_trait]
 impl AvatarRepository for FakeAvatarRepo {
-    async fn save(&self, user_id: UserId, avatar: &Avatar) {
+    async fn save(&self, user_id: UserId, avatar: &Avatar) -> StorageResult<()> {
         let mut all = self.avatars.lock().unwrap();
         all.retain(|(id, _)| *id != user_id);
         all.push((user_id, avatar.clone()));
+        Ok(())
     }
 
-    async fn find_by_user(&self, user_id: UserId) -> Option<Avatar> {
-        self.avatars
+    async fn find_by_user(&self, user_id: UserId) -> StorageResult<Option<Avatar>> {
+        Ok(self
+            .avatars
             .lock()
             .unwrap()
             .iter()
             .find(|(id, _)| *id == user_id)
-            .map(|(_, a)| a.clone())
+            .map(|(_, a)| a.clone()))
     }
 
-    async fn delete(&self, user_id: UserId) {
+    async fn delete(&self, user_id: UserId) -> StorageResult<()> {
         self.avatars
             .lock()
             .unwrap()
             .retain(|(id, _)| *id != user_id);
+        Ok(())
+    }
+}
+
+pub struct FaultAvatarRepo;
+
+#[async_trait::async_trait]
+impl AvatarRepository for FaultAvatarRepo {
+    async fn save(&self, _user_id: UserId, _avatar: &Avatar) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_user(&self, _user_id: UserId) -> StorageResult<Option<Avatar>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _user_id: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1817,42 +1837,72 @@ impl FakeAttachmentRepo {
 
 #[async_trait::async_trait]
 impl AttachmentRepository for FakeAttachmentRepo {
-    async fn save(&self, attachment: &Attachment) {
+    async fn save(&self, attachment: &Attachment) -> StorageResult<()> {
         let mut stored = self.attachments.lock().unwrap();
         stored.retain(|a| a.id() != attachment.id());
         stored.push(attachment.clone());
+        Ok(())
     }
 
-    async fn find(&self, id: AttachmentId) -> Option<Attachment> {
-        self.attachments
+    async fn find(&self, id: AttachmentId) -> StorageResult<Option<Attachment>> {
+        Ok(self
+            .attachments
             .lock()
             .unwrap()
             .iter()
             .find(|a| a.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_for(&self, topic_id: TopicId) -> Vec<Attachment> {
-        self.attachments
+    async fn list_for(&self, topic_id: TopicId) -> StorageResult<Vec<Attachment>> {
+        Ok(self
+            .attachments
             .lock()
             .unwrap()
             .iter()
             .filter(|a| a.topic_id() == topic_id)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_for(&self, topic_id: TopicId) -> u64 {
-        self.attachments
+    async fn count_for(&self, topic_id: TopicId) -> StorageResult<u64> {
+        Ok(self
+            .attachments
             .lock()
             .unwrap()
             .iter()
             .filter(|a| a.topic_id() == topic_id)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn delete(&self, id: AttachmentId) {
+    async fn delete(&self, id: AttachmentId) -> StorageResult<()> {
         self.attachments.lock().unwrap().retain(|a| a.id() != id);
+        Ok(())
+    }
+}
+
+pub struct FaultAttachmentRepo;
+
+#[async_trait::async_trait]
+impl AttachmentRepository for FaultAttachmentRepo {
+    async fn save(&self, _attachment: &Attachment) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find(&self, _id: AttachmentId) -> StorageResult<Option<Attachment>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_for(&self, _topic_id: TopicId) -> StorageResult<Vec<Attachment>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_for(&self, _topic_id: TopicId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _id: AttachmentId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
     }
 }
 

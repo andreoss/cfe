@@ -1093,6 +1093,199 @@ mod away_tests {
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
+    struct AwayAvatars;
+
+    #[async_trait::async_trait]
+    impl app::AvatarRepository for AwayAvatars {
+        async fn save(
+            &self,
+            _user_id: domain::UserId,
+            _avatar: &domain::Avatar,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_user(
+            &self,
+            _user_id: domain::UserId,
+        ) -> app::StorageResult<Option<domain::Avatar>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(&self, _user_id: domain::UserId) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwayMediaBackend {
+        inner: crate::sqlite::SqliteBackend,
+    }
+
+    impl crate::backend::Backend for AwayMediaBackend {
+        fn sections(&self) -> Arc<dyn SectionRepository + Send + Sync> {
+            self.inner.sections()
+        }
+
+        fn users(&self) -> Arc<dyn app::UserRepository + Send + Sync> {
+            self.inner.users()
+        }
+
+        fn sessions(&self) -> Arc<dyn app::SessionRepository + Send + Sync> {
+            self.inner.sessions()
+        }
+
+        fn topics(&self) -> Arc<dyn app::TopicRepository + Send + Sync> {
+            self.inner.topics()
+        }
+
+        fn groups(&self) -> Arc<dyn app::GroupRepository + Send + Sync> {
+            self.inner.groups()
+        }
+
+        fn comments(&self) -> Arc<dyn app::CommentRepository + Send + Sync> {
+            self.inner.comments()
+        }
+
+        fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
+            self.inner.notifications()
+        }
+
+        fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
+            self.inner.bookmarks()
+        }
+
+        fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
+            self.inner.reactions()
+        }
+
+        fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
+            self.inner.polls()
+        }
+
+        fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
+            Arc::new(AwayAvatars)
+        }
+
+        fn enforcement(&self) -> Arc<dyn app::EnforcementRepository + Send + Sync> {
+            self.inner.enforcement()
+        }
+
+        fn abuse(&self) -> Arc<dyn app::AbuseRepository + Send + Sync> {
+            self.inner.abuse()
+        }
+
+        fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
+            self.inner.reports()
+        }
+
+        fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
+            self.inner.watches()
+        }
+
+        fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
+            self.inner.remarks()
+        }
+
+        fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
+            self.inner.invitations()
+        }
+
+        fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
+            self.inner.versions()
+        }
+
+        fn tags(&self) -> Arc<dyn app::TagRepository + Send + Sync> {
+            self.inner.tags()
+        }
+
+        fn attachments(&self) -> Arc<dyn app::AttachmentRepository + Send + Sync> {
+            Arc::new(AwayAttachments)
+        }
+
+        fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
+            self.inner.search()
+        }
+
+        fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
+            self.inner.activity()
+        }
+
+        fn mail_tokens(&self) -> Arc<dyn app::MailTokenRepository + Send + Sync> {
+            self.inner.mail_tokens()
+        }
+    }
+
+    struct AwayAttachments;
+
+    #[async_trait::async_trait]
+    impl app::AttachmentRepository for AwayAttachments {
+        async fn save(&self, _attachment: &domain::Attachment) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find(
+            &self,
+            _id: domain::AttachmentId,
+        ) -> app::StorageResult<Option<domain::Attachment>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_for(
+            &self,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<Vec<domain::Attachment>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_for(&self, _topic_id: domain::TopicId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(&self, _id: domain::AttachmentId) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    async fn away_media_state() -> AppState {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        AppState {
+            backend: Arc::new(AwayMediaBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_image_list_that_cannot_be_read_answers_503() {
+        let app = Router::new().route("/api/topics/{topic_id}/images", get(list_images_handler));
+        let response = app
+            .with_state(away_media_state().await)
+            .oneshot(
+                Request::builder()
+                    .uri("/api/topics/00000000-0000-0000-0000-000000000001/images")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn an_avatar_that_cannot_be_cleared_answers_503() {
+        let state = away_media_state().await;
+        let Err((status, _)) = delete_avatar_handler(State(state), CurrentUser(away_user())).await
+        else {
+            panic!("a fault must answer, not a cleared state");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
     struct AwayEnforcement;
 
     #[async_trait::async_trait]

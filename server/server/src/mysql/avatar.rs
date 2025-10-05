@@ -1,4 +1,4 @@
-use app::AvatarRepository;
+use app::{AvatarRepository, StorageError, StorageResult};
 use domain::{Avatar, ImageFormat, UserId};
 use sqlx::{FromRow, MySqlPool};
 use time::OffsetDateTime;
@@ -21,7 +21,7 @@ struct Row {
 
 #[async_trait::async_trait]
 impl AvatarRepository for MySqlAvatarRepository {
-    async fn save(&self, user_id: UserId, avatar: &Avatar) {
+    async fn save(&self, user_id: UserId, avatar: &Avatar) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO avatars (user_id, bytes, content_type, updated_at) \
              VALUES (?, ?, ?, ?) \
@@ -34,25 +34,29 @@ impl AvatarRepository for MySqlAvatarRepository {
         .bind(OffsetDateTime::now_utc())
         .execute(&self.pool)
         .await
-        .expect("insert avatar");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_user(&self, user_id: UserId) -> Option<Avatar> {
+    async fn find_by_user(&self, user_id: UserId) -> StorageResult<Option<Avatar>> {
         let row =
             sqlx::query_as::<_, Row>("SELECT bytes, content_type FROM avatars WHERE user_id = ?")
                 .bind(user_id.as_uuid())
                 .fetch_optional(&self.pool)
                 .await
-                .expect("query avatar")?;
-        let format = ImageFormat::parse(&row.content_type)?;
-        Some(Avatar::from_parts(row.bytes, format))
+                .map_err(StorageError::new)?;
+        Ok(row.and_then(|row| {
+            ImageFormat::parse(&row.content_type)
+                .map(|format| Avatar::from_parts(row.bytes, format))
+        }))
     }
 
-    async fn delete(&self, user_id: UserId) {
+    async fn delete(&self, user_id: UserId) -> StorageResult<()> {
         sqlx::query("DELETE FROM avatars WHERE user_id = ?")
             .bind(user_id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete avatar");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 }

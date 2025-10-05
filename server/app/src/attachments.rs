@@ -28,27 +28,38 @@ pub async fn attach_image(
     if topic.author_id() != uploader.id() && !uploader.role().is_moderator() {
         return Err(AttachError::NotAuthorized);
     }
-    if attachments.count_for(topic_id).await as usize >= ATTACHMENT_MAX_PER_TOPIC {
+    if attachments
+        .count_for(topic_id)
+        .await
+        .map_err(AttachError::Storage)? as usize
+        >= ATTACHMENT_MAX_PER_TOPIC
+    {
         return Err(AttachError::TooMany);
     }
     let attachment = Attachment::parse(id, topic_id, bytes, uploader.id(), now)
         .map_err(AttachError::Rejected)?;
-    attachments.save(&attachment).await;
+    attachments
+        .save(&attachment)
+        .await
+        .map_err(AttachError::Storage)?;
     Ok(attachment)
 }
 
 pub async fn images_on(
     attachments: &(impl AttachmentRepository + ?Sized),
     topic_id: TopicId,
-) -> Vec<Attachment> {
-    attachments.list_for(topic_id).await
+) -> Result<Vec<Attachment>, AttachError> {
+    attachments
+        .list_for(topic_id)
+        .await
+        .map_err(AttachError::Storage)
 }
 
 pub async fn image(
     attachments: &(impl AttachmentRepository + ?Sized),
     id: AttachmentId,
-) -> Option<Attachment> {
-    attachments.find(id).await
+) -> Result<Option<Attachment>, AttachError> {
+    attachments.find(id).await.map_err(AttachError::Storage)
 }
 
 pub async fn remove_image(
@@ -59,18 +70,19 @@ pub async fn remove_image(
     let attachment = attachments
         .find(id)
         .await
+        .map_err(AttachError::Storage)?
         .ok_or(AttachError::TopicNotFound)?;
     if attachment.uploaded_by() != remover.id() && !remover.role().is_moderator() {
         return Err(AttachError::NotAuthorized);
     }
-    attachments.delete(id).await;
+    attachments.delete(id).await.map_err(AttachError::Storage)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeAttachmentRepo, FakeTopicRepo};
+    use crate::test_support::{FakeAttachmentRepo, FakeTopicRepo, FaultAttachmentRepo};
     use domain::{Body, Email, SectionId, TagSet, Title, Topic, UserId, Username};
 
     const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
@@ -128,7 +140,7 @@ mod tests {
         let topics = FakeTopicRepo::with(topic());
         let attached = attach(&repo, &topics, &author(), 1).await.unwrap();
         assert_eq!(attached.topic_id(), topic().id());
-        assert_eq!(images_on(&repo, topic().id()).await.len(), 1);
+        assert_eq!(images_on(&repo, topic().id()).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -147,7 +159,7 @@ mod tests {
             attach(&repo, &topics, &user(5, "stranger_01"), 1).await,
             Err(AttachError::NotAuthorized)
         );
-        assert!(images_on(&repo, topic().id()).await.is_empty());
+        assert!(images_on(&repo, topic().id()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -202,8 +214,8 @@ mod tests {
         let repo = FakeAttachmentRepo::new();
         let topics = FakeTopicRepo::with(topic());
         attach(&repo, &topics, &author(), 1).await.unwrap();
-        assert!(image(&repo, id(1)).await.is_some());
-        assert!(image(&repo, id(404)).await.is_none());
+        assert!(image(&repo, id(1)).await.unwrap().is_some());
+        assert!(image(&repo, id(404)).await.unwrap().is_none());
     }
 
     #[tokio::test]
@@ -212,7 +224,7 @@ mod tests {
         let topics = FakeTopicRepo::with(topic());
         attach(&repo, &topics, &author(), 1).await.unwrap();
         assert!(remove_image(&repo, &author(), id(1)).await.is_ok());
-        assert!(images_on(&repo, topic().id()).await.is_empty());
+        assert!(images_on(&repo, topic().id()).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -239,5 +251,39 @@ mod tests {
         }
         remove_image(&repo, &author(), id(1)).await.unwrap();
         assert!(attach(&repo, &topics, &author(), 99).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn an_attach_that_cannot_be_counted_is_a_storage_fault() {
+        let topics = FakeTopicRepo::with(topic());
+        let result = attach_image(
+            &FaultAttachmentRepo,
+            &topics,
+            &author(),
+            id(1),
+            topic().id(),
+            PNG.to_vec(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(AttachError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_image_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = images_on(&FaultAttachmentRepo, topic().id()).await;
+        assert!(matches!(result, Err(AttachError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_image_that_cannot_be_read_is_a_storage_fault() {
+        let result = image(&FaultAttachmentRepo, id(1)).await;
+        assert!(matches!(result, Err(AttachError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_image_that_cannot_be_removed_is_a_storage_fault() {
+        let result = remove_image(&FaultAttachmentRepo, &author(), id(1)).await;
+        assert!(matches!(result, Err(AttachError::Storage(_))));
     }
 }

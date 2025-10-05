@@ -82,7 +82,9 @@ pub async fn list_images_handler(
     Path(id): Path<uuid::Uuid>,
 ) -> Result<Json<Vec<AttachmentResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let attachments = state.backend.attachments();
-    let found = images_on(&*attachments, TopicId::new(id)).await;
+    let found = images_on(&*attachments, TopicId::new(id))
+        .await
+        .map_err(attach_error)?;
     let mut out = Vec::with_capacity(found.len());
     for attachment in &found {
         out.push(attachment_response(&state, attachment).await?);
@@ -97,6 +99,7 @@ pub async fn get_image_handler(
     let attachments = state.backend.attachments();
     let found = image(&*attachments, domain::AttachmentId::new(id))
         .await
+        .map_err(attach_error)?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "no image"))?;
     Ok((
         [

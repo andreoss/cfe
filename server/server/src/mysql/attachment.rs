@@ -1,4 +1,4 @@
-use app::AttachmentRepository;
+use app::{AttachmentRepository, StorageError, StorageResult};
 use domain::{Attachment, AttachmentId, ImageFormat, TopicId, UserId};
 use sqlx::{FromRow, MySqlPool};
 use time::OffsetDateTime;
@@ -39,7 +39,7 @@ fn to_attachment(row: AttachmentRow) -> Option<Attachment> {
 
 #[async_trait::async_trait]
 impl AttachmentRepository for MySqlAttachmentRepository {
-    async fn save(&self, attachment: &Attachment) {
+    async fn save(&self, attachment: &Attachment) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO attachments (id, topic_id, content_type, bytes, uploaded_by, uploaded_at) \
              VALUES (?, ?, ?, ?, ?, ?)",
@@ -52,48 +52,50 @@ impl AttachmentRepository for MySqlAttachmentRepository {
         .bind(attachment.uploaded_at())
         .execute(&self.pool)
         .await
-        .expect("insert attachment");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find(&self, id: AttachmentId) -> Option<Attachment> {
-        sqlx::query_as::<_, AttachmentRow>(&format!(
+    async fn find(&self, id: AttachmentId) -> StorageResult<Option<Attachment>> {
+        Ok(sqlx::query_as::<_, AttachmentRow>(&format!(
             "SELECT {ATTACHMENT_COLUMNS} FROM attachments WHERE id = ?"
         ))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query attachment")
-        .and_then(to_attachment)
+        .map_err(StorageError::new)?
+        .and_then(to_attachment))
     }
 
-    async fn list_for(&self, topic_id: TopicId) -> Vec<Attachment> {
-        sqlx::query_as::<_, AttachmentRow>(&format!(
+    async fn list_for(&self, topic_id: TopicId) -> StorageResult<Vec<Attachment>> {
+        Ok(sqlx::query_as::<_, AttachmentRow>(&format!(
             "SELECT {ATTACHMENT_COLUMNS} FROM attachments \
              WHERE topic_id = ? ORDER BY uploaded_at ASC"
         ))
         .bind(topic_id.as_uuid())
         .fetch_all(&self.pool)
         .await
-        .expect("query attachments")
+        .map_err(StorageError::new)?
         .into_iter()
         .filter_map(to_attachment)
-        .collect()
+        .collect())
     }
 
-    async fn count_for(&self, topic_id: TopicId) -> u64 {
+    async fn count_for(&self, topic_id: TopicId) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM attachments WHERE topic_id = ?")
             .bind(topic_id.as_uuid())
             .fetch_one(&self.pool)
             .await
-            .expect("count attachments");
-        count as u64
+            .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn delete(&self, id: AttachmentId) {
+    async fn delete(&self, id: AttachmentId) -> StorageResult<()> {
         sqlx::query("DELETE FROM attachments WHERE id = ?")
             .bind(id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete attachment");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 }

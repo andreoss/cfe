@@ -169,18 +169,18 @@ pub trait AbuseRepository {
 
 #[async_trait::async_trait]
 pub trait AttachmentRepository {
-    async fn save(&self, attachment: &Attachment);
-    async fn find(&self, id: AttachmentId) -> Option<Attachment>;
-    async fn list_for(&self, topic_id: TopicId) -> Vec<Attachment>;
-    async fn count_for(&self, topic_id: TopicId) -> u64;
-    async fn delete(&self, id: AttachmentId);
+    async fn save(&self, attachment: &Attachment) -> StorageResult<()>;
+    async fn find(&self, id: AttachmentId) -> StorageResult<Option<Attachment>>;
+    async fn list_for(&self, topic_id: TopicId) -> StorageResult<Vec<Attachment>>;
+    async fn count_for(&self, topic_id: TopicId) -> StorageResult<u64>;
+    async fn delete(&self, id: AttachmentId) -> StorageResult<()>;
 }
 
 #[async_trait::async_trait]
 pub trait AvatarRepository {
-    async fn save(&self, user_id: UserId, avatar: &Avatar);
-    async fn find_by_user(&self, user_id: UserId) -> Option<Avatar>;
-    async fn delete(&self, user_id: UserId);
+    async fn save(&self, user_id: UserId, avatar: &Avatar) -> StorageResult<()>;
+    async fn find_by_user(&self, user_id: UserId) -> StorageResult<Option<Avatar>>;
+    async fn delete(&self, user_id: UserId) -> StorageResult<()>;
 }
 
 #[async_trait::async_trait]

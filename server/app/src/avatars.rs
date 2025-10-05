@@ -12,12 +12,15 @@ pub async fn set_avatar(
     avatars: &(impl AvatarRepository + ?Sized),
     user_id: domain::UserId,
     avatar: Avatar,
-) {
-    avatars.save(user_id, &avatar).await;
+) -> Result<(), StorageError> {
+    avatars.save(user_id, &avatar).await
 }
 
-pub async fn clear_avatar(avatars: &(impl AvatarRepository + ?Sized), user_id: domain::UserId) {
-    avatars.delete(user_id).await;
+pub async fn clear_avatar(
+    avatars: &(impl AvatarRepository + ?Sized),
+    user_id: domain::UserId,
+) -> Result<(), StorageError> {
+    avatars.delete(user_id).await
 }
 
 pub async fn get_avatar(
@@ -33,20 +36,21 @@ pub async fn get_avatar(
     avatars
         .find_by_user(user.id())
         .await
+        .map_err(AvatarLookupError::Storage)?
         .ok_or(AvatarLookupError::NoAvatar)
 }
 
 pub async fn has_avatar(
     avatars: &(impl AvatarRepository + ?Sized),
     user_id: domain::UserId,
-) -> bool {
-    avatars.find_by_user(user_id).await.is_some()
+) -> Result<bool, StorageError> {
+    Ok(avatars.find_by_user(user_id).await?.is_some())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeAvatarRepo, FakeUserRepo};
+    use crate::test_support::{FakeAvatarRepo, FakeUserRepo, FaultAvatarRepo};
     use domain::{Email, ImageFormat, User, UserId};
 
     fn png() -> Avatar {
@@ -68,9 +72,9 @@ mod tests {
     async fn stores_and_returns_an_avatar() {
         let users = FakeUserRepo::with(user());
         let avatars = FakeAvatarRepo::new();
-        assert!(!has_avatar(&avatars, user().id()).await);
-        set_avatar(&avatars, user().id(), png()).await;
-        assert!(has_avatar(&avatars, user().id()).await);
+        assert!(!has_avatar(&avatars, user().id()).await.unwrap());
+        set_avatar(&avatars, user().id(), png()).await.unwrap();
+        assert!(has_avatar(&avatars, user().id()).await.unwrap());
         let found = get_avatar(&users, &avatars, user().username())
             .await
             .unwrap();
@@ -82,9 +86,9 @@ mod tests {
     async fn replacing_an_avatar_keeps_one_per_user() {
         let users = FakeUserRepo::with(user());
         let avatars = FakeAvatarRepo::new();
-        set_avatar(&avatars, user().id(), png()).await;
+        set_avatar(&avatars, user().id(), png()).await.unwrap();
         let gif = Avatar::parse(b"GIF89a....".to_vec()).unwrap();
-        set_avatar(&avatars, user().id(), gif).await;
+        set_avatar(&avatars, user().id(), gif).await.unwrap();
         let found = get_avatar(&users, &avatars, user().username())
             .await
             .unwrap();
@@ -95,9 +99,9 @@ mod tests {
     async fn clearing_removes_it() {
         let users = FakeUserRepo::with(user());
         let avatars = FakeAvatarRepo::new();
-        set_avatar(&avatars, user().id(), png()).await;
-        clear_avatar(&avatars, user().id()).await;
-        assert!(!has_avatar(&avatars, user().id()).await);
+        set_avatar(&avatars, user().id(), png()).await.unwrap();
+        clear_avatar(&avatars, user().id()).await.unwrap();
+        assert!(!has_avatar(&avatars, user().id()).await.unwrap());
         assert_eq!(
             get_avatar(&users, &avatars, user().username()).await,
             Err(AvatarLookupError::NoAvatar)
@@ -130,11 +134,39 @@ mod tests {
         let users = FakeUserRepo::with(user());
         users.save(&other).await.unwrap();
         let avatars = FakeAvatarRepo::new();
-        set_avatar(&avatars, user().id(), png()).await;
-        assert!(!has_avatar(&avatars, other.id()).await);
+        set_avatar(&avatars, user().id(), png()).await.unwrap();
+        assert!(!has_avatar(&avatars, other.id()).await.unwrap());
         assert_eq!(
             get_avatar(&users, &avatars, other.username()).await,
             Err(AvatarLookupError::NoAvatar)
         );
+    }
+
+    #[tokio::test]
+    async fn an_avatar_that_cannot_be_stored_is_a_storage_fault() {
+        let result = set_avatar(&FaultAvatarRepo, user().id(), png()).await;
+        assert_eq!(result, Err(StorageError::new("away")));
+    }
+
+    #[tokio::test]
+    async fn an_avatar_that_cannot_be_cleared_is_a_storage_fault() {
+        let result = clear_avatar(&FaultAvatarRepo, user().id()).await;
+        assert_eq!(result, Err(StorageError::new("away")));
+    }
+
+    #[tokio::test]
+    async fn an_avatar_that_cannot_be_read_is_a_storage_fault() {
+        let users = FakeUserRepo::with(user());
+        let result = get_avatar(&users, &FaultAvatarRepo, user().username()).await;
+        assert_eq!(
+            result,
+            Err(AvatarLookupError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_avatar_check_that_cannot_be_run_is_a_storage_fault() {
+        let result = has_avatar(&FaultAvatarRepo, user().id()).await;
+        assert_eq!(result, Err(StorageError::new("away")));
     }
 }
