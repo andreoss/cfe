@@ -633,31 +633,39 @@ impl FakeNotificationRepo {
 
 #[async_trait::async_trait]
 impl NotificationRepository for FakeNotificationRepo {
-    async fn save(&self, notification: &Notification) {
+    async fn save(&self, notification: &Notification) -> StorageResult<()> {
         self.notifications
             .lock()
             .unwrap()
             .push(notification.clone());
+        Ok(())
     }
 
-    async fn update(&self, notification: &Notification) {
+    async fn update(&self, notification: &Notification) -> StorageResult<()> {
         let mut all = self.notifications.lock().unwrap();
         if let Some(slot) = all.iter_mut().find(|n| n.id() == notification.id()) {
             *slot = notification.clone();
         }
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: NotificationId) -> Option<Notification> {
-        self.notifications
+    async fn find_by_id(&self, id: NotificationId) -> StorageResult<Option<Notification>> {
+        Ok(self
+            .notifications
             .lock()
             .unwrap()
             .iter()
             .find(|n| n.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_by_recipient(&self, recipient_id: UserId, page: Page) -> Vec<Notification> {
-        self.notifications
+    async fn list_by_recipient(
+        &self,
+        recipient_id: UserId,
+        page: Page,
+    ) -> StorageResult<Vec<Notification>> {
+        Ok(self
+            .notifications
             .lock()
             .unwrap()
             .iter()
@@ -665,25 +673,27 @@ impl NotificationRepository for FakeNotificationRepo {
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_by_recipient(&self, recipient_id: UserId) -> u64 {
-        self.notifications
+    async fn count_by_recipient(&self, recipient_id: UserId) -> StorageResult<u64> {
+        Ok(self
+            .notifications
             .lock()
             .unwrap()
             .iter()
             .filter(|n| n.recipient_id() == recipient_id)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn count_unread(&self, recipient_id: UserId) -> u64 {
-        self.notifications
+    async fn count_unread(&self, recipient_id: UserId) -> StorageResult<u64> {
+        Ok(self
+            .notifications
             .lock()
             .unwrap()
             .iter()
             .filter(|n| n.recipient_id() == recipient_id && !n.is_read())
-            .count() as u64
+            .count() as u64)
     }
 }
 
@@ -703,44 +713,49 @@ impl FakeBookmarkRepo {
 
 #[async_trait::async_trait]
 impl BookmarkRepository for FakeBookmarkRepo {
-    async fn save(&self, bookmark: &Bookmark) {
+    async fn save(&self, bookmark: &Bookmark) -> StorageResult<()> {
         let mut all = self.bookmarks.lock().unwrap();
         if all
             .iter()
             .any(|b| b.user_id() == bookmark.user_id() && b.topic_id() == bookmark.topic_id())
         {
-            return;
+            return Ok(());
         }
         all.push(bookmark.clone());
+        Ok(())
     }
 
-    async fn delete(&self, user_id: UserId, topic_id: TopicId) {
+    async fn delete(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<()> {
         self.bookmarks
             .lock()
             .unwrap()
             .retain(|b| !(b.user_id() == user_id && b.topic_id() == topic_id));
+        Ok(())
     }
 
-    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> bool {
-        self.bookmarks
+    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<bool> {
+        Ok(self
+            .bookmarks
             .lock()
             .unwrap()
             .iter()
-            .any(|b| b.user_id() == user_id && b.topic_id() == topic_id)
+            .any(|b| b.user_id() == user_id && b.topic_id() == topic_id))
     }
 
-    async fn count_topics(&self, user_id: UserId) -> u64 {
-        self.bookmarks
+    async fn count_topics(&self, user_id: UserId) -> StorageResult<u64> {
+        Ok(self
+            .bookmarks
             .lock()
             .unwrap()
             .iter()
             .filter(|b| b.user_id() == user_id)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn list_topics(&self, user_id: UserId, page: Page) -> Vec<Topic> {
+    async fn list_topics(&self, user_id: UserId, page: Page) -> StorageResult<Vec<Topic>> {
         let known = self.topics.lock().unwrap();
-        self.bookmarks
+        Ok(self
+            .bookmarks
             .lock()
             .unwrap()
             .iter()
@@ -754,7 +769,65 @@ impl BookmarkRepository for FakeBookmarkRepo {
                     .cloned()
                     .unwrap_or_else(|| placeholder_topic(b.topic_id()))
             })
-            .collect()
+            .collect())
+    }
+}
+
+pub struct FaultBookmarkRepo;
+
+#[async_trait::async_trait]
+impl BookmarkRepository for FaultBookmarkRepo {
+    async fn save(&self, _bookmark: &Bookmark) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _user_id: UserId, _topic_id: TopicId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn exists(&self, _user_id: UserId, _topic_id: TopicId) -> StorageResult<bool> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_topics(&self, _user_id: UserId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_topics(&self, _user_id: UserId, _page: Page) -> StorageResult<Vec<Topic>> {
+        Err(StorageError::new("away"))
+    }
+}
+
+pub struct FaultNotificationRepo;
+
+#[async_trait::async_trait]
+impl NotificationRepository for FaultNotificationRepo {
+    async fn save(&self, _notification: &Notification) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn update(&self, _notification: &Notification) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_id(&self, _id: NotificationId) -> StorageResult<Option<Notification>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_by_recipient(
+        &self,
+        _recipient_id: UserId,
+        _page: Page,
+    ) -> StorageResult<Vec<Notification>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_by_recipient(&self, _recipient_id: UserId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_unread(&self, _recipient_id: UserId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1666,44 +1739,48 @@ impl FakeWatchRepo {
 
 #[async_trait::async_trait]
 impl WatchRepository for FakeWatchRepo {
-    async fn save(&self, watch: &Watch) {
+    async fn save(&self, watch: &Watch) -> StorageResult<()> {
         let mut stored = self.watches.lock().unwrap();
         if stored
             .iter()
             .any(|w| w.user_id() == watch.user_id() && w.topic_id() == watch.topic_id())
         {
-            return;
+            return Ok(());
         }
         stored.push(watch.clone());
+        Ok(())
     }
 
-    async fn delete(&self, user_id: UserId, topic_id: TopicId) {
+    async fn delete(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<()> {
         self.watches
             .lock()
             .unwrap()
             .retain(|w| !(w.user_id() == user_id && w.topic_id() == topic_id));
+        Ok(())
     }
 
-    async fn find(&self, user_id: UserId, topic_id: TopicId) -> Option<Watch> {
-        self.watches
+    async fn find(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<Option<Watch>> {
+        Ok(self
+            .watches
             .lock()
             .unwrap()
             .iter()
             .find(|w| w.user_id() == user_id && w.topic_id() == topic_id)
-            .cloned()
+            .cloned())
     }
 
-    async fn watchers(&self, topic_id: TopicId) -> Vec<UserId> {
-        self.watches
+    async fn watchers(&self, topic_id: TopicId) -> StorageResult<Vec<UserId>> {
+        Ok(self
+            .watches
             .lock()
             .unwrap()
             .iter()
             .filter(|w| w.topic_id() == topic_id)
             .map(|w| w.user_id())
-            .collect()
+            .collect())
     }
 
-    async fn list_topics(&self, user_id: UserId, page: Page) -> Vec<Topic> {
+    async fn list_topics(&self, user_id: UserId, page: Page) -> StorageResult<Vec<Topic>> {
         let watched: Vec<TopicId> = self
             .watches
             .lock()
@@ -1712,7 +1789,8 @@ impl WatchRepository for FakeWatchRepo {
             .filter(|w| w.user_id() == user_id)
             .map(|w| w.topic_id())
             .collect();
-        self.topics
+        Ok(self
+            .topics
             .lock()
             .unwrap()
             .iter()
@@ -1720,16 +1798,46 @@ impl WatchRepository for FakeWatchRepo {
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_topics(&self, user_id: UserId) -> u64 {
-        self.watches
+    async fn count_topics(&self, user_id: UserId) -> StorageResult<u64> {
+        Ok(self
+            .watches
             .lock()
             .unwrap()
             .iter()
             .filter(|w| w.user_id() == user_id)
-            .count() as u64
+            .count() as u64)
+    }
+}
+
+pub struct FaultWatchRepo;
+
+#[async_trait::async_trait]
+impl WatchRepository for FaultWatchRepo {
+    async fn save(&self, _watch: &Watch) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _user_id: UserId, _topic_id: TopicId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find(&self, _user_id: UserId, _topic_id: TopicId) -> StorageResult<Option<Watch>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn watchers(&self, _topic_id: TopicId) -> StorageResult<Vec<UserId>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_topics(&self, _user_id: UserId, _page: Page) -> StorageResult<Vec<Topic>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_topics(&self, _user_id: UserId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
     }
 }
 

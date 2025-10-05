@@ -754,11 +754,11 @@ mod away_tests {
         }
 
         fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
-            self.inner.notifications()
+            Arc::new(AwayEngagement)
         }
 
         fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
-            self.inner.bookmarks()
+            Arc::new(AwayEngagement)
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
@@ -786,7 +786,7 @@ mod away_tests {
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
-            self.inner.watches()
+            Arc::new(AwayEngagement)
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
@@ -979,11 +979,11 @@ mod away_tests {
         }
 
         fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
-            self.inner.notifications()
+            Arc::new(AwayEngagement)
         }
 
         fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
-            self.inner.bookmarks()
+            Arc::new(AwayEngagement)
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
@@ -1011,7 +1011,7 @@ mod away_tests {
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
-            self.inner.watches()
+            Arc::new(AwayEngagement)
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
@@ -1121,6 +1121,122 @@ mod away_tests {
         inner: crate::sqlite::SqliteBackend,
     }
 
+    struct AwayEngagement;
+
+    #[async_trait::async_trait]
+    impl app::NotificationRepository for AwayEngagement {
+        async fn save(&self, _notification: &domain::Notification) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn update(&self, _notification: &domain::Notification) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_id(
+            &self,
+            _id: domain::NotificationId,
+        ) -> app::StorageResult<Option<domain::Notification>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_by_recipient(
+            &self,
+            _recipient_id: domain::UserId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Notification>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_by_recipient(
+            &self,
+            _recipient_id: domain::UserId,
+        ) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_unread(&self, _recipient_id: domain::UserId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl app::BookmarkRepository for AwayEngagement {
+        async fn save(&self, _bookmark: &domain::Bookmark) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(
+            &self,
+            _user_id: domain::UserId,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn exists(
+            &self,
+            _user_id: domain::UserId,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<bool> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_topics(&self, _user_id: domain::UserId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_topics(
+            &self,
+            _user_id: domain::UserId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl app::WatchRepository for AwayEngagement {
+        async fn save(&self, _watch: &domain::Watch) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(
+            &self,
+            _user_id: domain::UserId,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find(
+            &self,
+            _user_id: domain::UserId,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<Option<domain::Watch>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn watchers(
+            &self,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<Vec<domain::UserId>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_topics(
+            &self,
+            _user_id: domain::UserId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Topic>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_topics(&self, _user_id: domain::UserId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
     impl crate::backend::Backend for AwayMediaBackend {
         fn sections(&self) -> Arc<dyn SectionRepository + Send + Sync> {
             self.inner.sections()
@@ -1147,11 +1263,11 @@ mod away_tests {
         }
 
         fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
-            self.inner.notifications()
+            Arc::new(AwayEngagement)
         }
 
         fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
-            self.inner.bookmarks()
+            Arc::new(AwayEngagement)
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
@@ -1179,7 +1295,7 @@ mod away_tests {
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
-            self.inner.watches()
+            Arc::new(AwayEngagement)
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
@@ -1246,10 +1362,9 @@ mod away_tests {
         }
     }
 
-    async fn away_media_state() -> AppState {
-        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+    async fn away_state_with(backend: Arc<dyn crate::backend::Backend + Send + Sync>) -> AppState {
         AppState {
-            backend: Arc::new(AwayMediaBackend { inner: backend }),
+            backend,
             mailer: Arc::new(AwayMailer),
             challenge: Arc::new(AwayChallenge),
             challenge_rules: app::ChallengeRules::default(),
@@ -1258,6 +1373,16 @@ mod away_tests {
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
         }
+    }
+
+    async fn away_media_state() -> AppState {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        away_state_with(Arc::new(AwayMediaBackend { inner: backend })).await
+    }
+
+    async fn away_engagement_state() -> AppState {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        away_state_with(Arc::new(AwayMediaBackend { inner: backend })).await
     }
 
     #[tokio::test]
@@ -1282,6 +1407,85 @@ mod away_tests {
         let Err((status, _)) = delete_avatar_handler(State(state), CurrentUser(away_user())).await
         else {
             panic!("a fault must answer, not a cleared state");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_notification_list_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = list_notifications_handler(
+            State(state),
+            axum::extract::Query(crate::handlers::PageParams {
+                page: None,
+                size: None,
+            }),
+            CurrentUser(away_user()),
+        )
+        .await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn an_unread_count_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = unread_count_handler(State(state), CurrentUser(away_user())).await
+        else {
+            panic!("a fault must answer, not a count");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_bookmark_list_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = list_bookmarks_handler(
+            State(state),
+            axum::extract::Query(crate::handlers::PageParams {
+                page: None,
+                size: None,
+            }),
+            CurrentUser(away_user()),
+        )
+        .await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_watched_list_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = list_watched_handler(
+            State(state),
+            axum::extract::Query(crate::handlers::PageParams {
+                page: None,
+                size: None,
+            }),
+            CurrentUser(away_user()),
+        )
+        .await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_watch_state_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = watch_state_handler(
+            State(state),
+            Path(uuid::Uuid::from_u128(1)),
+            CurrentUser(away_user()),
+        )
+        .await
+        else {
+            panic!("a fault must answer, not a state");
         };
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     }
@@ -1374,11 +1578,11 @@ mod away_tests {
         }
 
         fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
-            self.inner.notifications()
+            Arc::new(AwayEngagement)
         }
 
         fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
-            self.inner.bookmarks()
+            Arc::new(AwayEngagement)
         }
 
         fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
@@ -1406,7 +1610,7 @@ mod away_tests {
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
-            self.inner.watches()
+            Arc::new(AwayEngagement)
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {

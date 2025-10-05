@@ -75,7 +75,8 @@ pub async fn post_comment(
                 id,
                 now,
             ))
-            .await;
+            .await
+            .map_err(PostCommentError::Storage)?;
     }
     Ok(comment)
 }
@@ -187,7 +188,8 @@ mod tests {
         .unwrap();
         let raised = notifications
             .list_by_recipient(topic().author_id(), Page::first())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(raised.len(), 1);
         assert_eq!(raised[0].actor_id(), commenter);
         assert_eq!(raised[0].topic_id(), topic().id());
@@ -234,7 +236,8 @@ mod tests {
         .unwrap();
         let raised = notifications
             .list_by_recipient(parent_author, Page::first())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(raised.len(), 1);
         assert_eq!(raised[0].actor_id(), replier);
         assert_eq!(raised[0].comment_id(), CommentId::new(uuid::Uuid::max()));
@@ -265,6 +268,7 @@ mod tests {
             notifications
                 .list_by_recipient(topic().author_id(), Page::first())
                 .await
+                .unwrap()
                 .is_empty()
         );
     }

@@ -120,7 +120,7 @@ pub async fn tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> TagSet {
     TagSet::parse(&tags).expect("stored tags are valid")
 }
 
-async fn try_tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> StorageResult<TagSet> {
+pub async fn try_tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> StorageResult<TagSet> {
     let rows = sqlx::query("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY position")
         .bind(topic_id)
         .fetch_all(pool)

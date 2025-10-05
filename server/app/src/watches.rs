@@ -24,7 +24,10 @@ pub async fn watch_topic(
         .await
         .map_err(WatchError::Storage)?
         .ok_or(WatchError::TopicNotFound)?;
-    watches.save(&Watch::new(user.id(), topic_id, now)).await;
+    watches
+        .save(&Watch::new(user.id(), topic_id, now))
+        .await
+        .map_err(WatchError::Storage)?;
     Ok(())
 }
 
@@ -32,26 +35,39 @@ pub async fn stop_watching(
     watches: &(impl WatchRepository + ?Sized),
     user: &User,
     topic_id: TopicId,
-) {
-    watches.delete(user.id(), topic_id).await;
+) -> Result<(), WatchError> {
+    watches
+        .delete(user.id(), topic_id)
+        .await
+        .map_err(WatchError::Storage)
 }
 
 pub async fn is_watching(
     watches: &(impl WatchRepository + ?Sized),
     user_id: UserId,
     topic_id: TopicId,
-) -> bool {
-    watches.find(user_id, topic_id).await.is_some()
+) -> Result<bool, WatchError> {
+    Ok(watches
+        .find(user_id, topic_id)
+        .await
+        .map_err(WatchError::Storage)?
+        .is_some())
 }
 
 pub async fn list_watched(
     watches: &(impl WatchRepository + ?Sized),
     user_id: UserId,
     page: Page,
-) -> Paged<Topic> {
-    let items = watches.list_topics(user_id, page).await;
-    let total = watches.count_topics(user_id).await;
-    Paged::new(items, page, total)
+) -> Result<Paged<Topic>, WatchError> {
+    let items = watches
+        .list_topics(user_id, page)
+        .await
+        .map_err(WatchError::Storage)?;
+    let total = watches
+        .count_topics(user_id)
+        .await
+        .map_err(WatchError::Storage)?;
+    Ok(Paged::new(items, page, total))
 }
 
 pub async fn notify_watchers(
@@ -63,9 +79,13 @@ pub async fn notify_watchers(
     already_told: UserId,
     mut next_id: impl FnMut() -> NotificationId,
     now: OffsetDateTime,
-) -> usize {
+) -> Result<usize, WatchError> {
     let mut told = 0;
-    for watcher in watches.watchers(topic_id).await {
+    for watcher in watches
+        .watchers(topic_id)
+        .await
+        .map_err(WatchError::Storage)?
+    {
         if watcher == actor_id || watcher == already_told {
             continue;
         }
@@ -74,16 +94,17 @@ pub async fn notify_watchers(
                 &Notification::new(next_id(), watcher, actor_id, topic_id, comment_id, now)
                     .of_kind(NotificationKind::Watch),
             )
-            .await;
+            .await
+            .map_err(WatchError::Storage)?;
         told += 1;
     }
-    told
+    Ok(told)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeNotificationRepo, FakeTopicRepo, FakeWatchRepo};
+    use crate::test_support::{FakeNotificationRepo, FakeTopicRepo, FakeWatchRepo, FaultWatchRepo};
     use domain::{Body, Email, SectionId, TagSet, Title, Username};
 
     fn user(id: u128, name: &str) -> User {
@@ -133,7 +154,11 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(is_watching(&watches, watcher.id(), topic().id()).await);
+        assert!(
+            is_watching(&watches, watcher.id(), topic().id())
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -152,7 +177,7 @@ mod tests {
             .await
             .unwrap();
         }
-        assert_eq!(watches.watchers(topic().id()).await.len(), 1);
+        assert_eq!(watches.watchers(topic().id()).await.unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -184,8 +209,14 @@ mod tests {
         )
         .await
         .unwrap();
-        stop_watching(&watches, &watcher, topic().id()).await;
-        assert!(!is_watching(&watches, watcher.id(), topic().id()).await);
+        stop_watching(&watches, &watcher, topic().id())
+            .await
+            .unwrap();
+        assert!(
+            !is_watching(&watches, watcher.id(), topic().id())
+                .await
+                .unwrap()
+        );
     }
 
     #[tokio::test]
@@ -216,11 +247,13 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 2);
         let listed = notifications
             .list_by_recipient(first.id(), Page::first())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].kind(), NotificationKind::Watch);
     }
@@ -250,7 +283,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 0);
     }
 
@@ -279,7 +313,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 0);
     }
 
@@ -298,10 +333,62 @@ mod tests {
         )
         .await
         .unwrap();
-        let listed = list_watched(&watches, watcher.id(), Page::first()).await;
+        let listed = list_watched(&watches, watcher.id(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(listed.total, 1);
         assert_eq!(listed.items[0].id(), topic().id());
-        let other = list_watched(&watches, user(3, "watcher_02").id(), Page::first()).await;
+        let other = list_watched(&watches, user(3, "watcher_02").id(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(other.total, 0);
+    }
+
+    #[tokio::test]
+    async fn a_watch_that_cannot_be_stored_is_a_storage_fault() {
+        let topics = FakeTopicRepo::with(topic());
+        let result = watch_topic(
+            &FaultWatchRepo,
+            &topics,
+            &user(2, "watcher_01"),
+            topic().id(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(WatchError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_watch_that_cannot_be_dropped_is_a_storage_fault() {
+        let result = stop_watching(&FaultWatchRepo, &user(2, "watcher_01"), topic().id()).await;
+        assert!(matches!(result, Err(WatchError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_watch_that_cannot_be_checked_is_a_storage_fault() {
+        let result = is_watching(&FaultWatchRepo, user(2, "watcher_01").id(), topic().id()).await;
+        assert!(matches!(result, Err(WatchError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_watch_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = list_watched(&FaultWatchRepo, user(2, "watcher_01").id(), Page::first()).await;
+        assert!(matches!(result, Err(WatchError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_watcher_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = notify_watchers(
+            &FaultWatchRepo,
+            &FakeNotificationRepo::new(),
+            topic().id(),
+            comment_id(),
+            user(4, "poster_01").id(),
+            UserId::new(uuid::Uuid::from_u128(999)),
+            ids(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(WatchError::Storage(_))));
     }
 }

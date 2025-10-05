@@ -1,5 +1,12 @@
 use super::*;
 
+pub(super) fn watch_error(e: WatchError) -> (StatusCode, Json<ErrorResponse>) {
+    match e {
+        WatchError::TopicNotFound => error(StatusCode::NOT_FOUND, "topic not found"),
+        WatchError::Storage(_) => storage_unavailable(),
+    }
+}
+
 #[derive(Serialize)]
 pub struct NotificationResponse {
     pub id: String,
@@ -56,7 +63,9 @@ pub async fn list_notifications_handler(
 ) -> Result<Json<PagedResponse<NotificationResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let page = to_page(&params)?;
     let repo = state.backend.notifications();
-    let list = list_notifications(&*repo, current.id(), page).await;
+    let list = list_notifications(&*repo, current.id(), page)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let mut responses = Vec::with_capacity(list.items.len());
     for notification in &list.items {
         responses.push(notification_response(&state, notification).await?);
@@ -67,11 +76,13 @@ pub async fn list_notifications_handler(
 pub async fn unread_count_handler(
     State(state): State<AppState>,
     CurrentUser(current): CurrentUser,
-) -> Json<UnreadCountResponse> {
+) -> Result<Json<UnreadCountResponse>, (StatusCode, Json<ErrorResponse>)> {
     let repo = state.backend.notifications();
-    Json(UnreadCountResponse {
-        unread: count_unread(&*repo, current.id()).await,
-    })
+    Ok(Json(UnreadCountResponse {
+        unread: count_unread(&*repo, current.id())
+            .await
+            .map_err(|_| storage_unavailable())?,
+    }))
 }
 
 pub async fn mark_notification_read_handler(
@@ -89,6 +100,7 @@ pub async fn mark_notification_read_handler(
     .await
     .map_err(|e| match e {
         MarkReadError::NotFound => error(StatusCode::NOT_FOUND, "notification not found"),
+        MarkReadError::Storage(_) => storage_unavailable(),
     })?;
     Ok(Json(notification_response(&state, &notification).await?))
 }
@@ -124,21 +136,25 @@ pub async fn remove_bookmark_handler(
     State(state): State<AppState>,
     Path(id): Path<uuid::Uuid>,
     CurrentUser(current): CurrentUser,
-) -> Json<BookmarkStateResponse> {
+) -> Result<Json<BookmarkStateResponse>, (StatusCode, Json<ErrorResponse>)> {
     let bookmarks = state.backend.bookmarks();
-    remove_bookmark(&*bookmarks, current.id(), TopicId::new(id)).await;
-    Json(BookmarkStateResponse { bookmarked: false })
+    remove_bookmark(&*bookmarks, current.id(), TopicId::new(id))
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(Json(BookmarkStateResponse { bookmarked: false }))
 }
 
 pub async fn bookmark_state_handler(
     State(state): State<AppState>,
     Path(id): Path<uuid::Uuid>,
     CurrentUser(current): CurrentUser,
-) -> Json<BookmarkStateResponse> {
+) -> Result<Json<BookmarkStateResponse>, (StatusCode, Json<ErrorResponse>)> {
     let bookmarks = state.backend.bookmarks();
-    Json(BookmarkStateResponse {
-        bookmarked: is_bookmarked(&*bookmarks, current.id(), TopicId::new(id)).await,
-    })
+    Ok(Json(BookmarkStateResponse {
+        bookmarked: is_bookmarked(&*bookmarks, current.id(), TopicId::new(id))
+            .await
+            .map_err(|_| storage_unavailable())?,
+    }))
 }
 
 pub async fn list_bookmarks_handler(
@@ -148,7 +164,9 @@ pub async fn list_bookmarks_handler(
 ) -> Result<Json<PagedResponse<TopicResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let page = to_page(&params)?;
     let bookmarks = state.backend.bookmarks();
-    let mut list = list_bookmarked_topics(&*bookmarks, current.id(), page).await;
+    let mut list = list_bookmarked_topics(&*bookmarks, current.id(), page)
+        .await
+        .map_err(|_| storage_unavailable())?;
     list.items.retain(|t| app::visible_to(t, Some(&current)));
     let mut responses = Vec::with_capacity(list.items.len());
     for topic in &list.items {
@@ -177,10 +195,7 @@ pub async fn watch_topic_handler(
         OffsetDateTime::now_utc(),
     )
     .await
-    .map_err(|e| match e {
-        WatchError::TopicNotFound => error(StatusCode::NOT_FOUND, "topic not found"),
-        WatchError::Storage(_) => storage_unavailable(),
-    })?;
+    .map_err(watch_error)?;
     Ok(Json(WatchStateResponse { watching: true }))
 }
 
@@ -188,21 +203,25 @@ pub async fn stop_watching_handler(
     State(state): State<AppState>,
     Path(id): Path<uuid::Uuid>,
     CurrentUser(current): CurrentUser,
-) -> StatusCode {
+) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let watches = state.backend.watches();
-    stop_watching(&*watches, &current, TopicId::new(id)).await;
-    StatusCode::NO_CONTENT
+    stop_watching(&*watches, &current, TopicId::new(id))
+        .await
+        .map_err(watch_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn watch_state_handler(
     State(state): State<AppState>,
     Path(id): Path<uuid::Uuid>,
     CurrentUser(current): CurrentUser,
-) -> Json<WatchStateResponse> {
+) -> Result<Json<WatchStateResponse>, (StatusCode, Json<ErrorResponse>)> {
     let watches = state.backend.watches();
-    Json(WatchStateResponse {
-        watching: is_watching(&*watches, current.id(), TopicId::new(id)).await,
-    })
+    Ok(Json(WatchStateResponse {
+        watching: is_watching(&*watches, current.id(), TopicId::new(id))
+            .await
+            .map_err(watch_error)?,
+    }))
 }
 
 pub async fn list_watched_handler(
@@ -212,7 +231,9 @@ pub async fn list_watched_handler(
 ) -> Result<Json<PagedResponse<TopicResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let page = to_page(&params)?;
     let watches = state.backend.watches();
-    let mut list = list_watched(&*watches, current.id(), page).await;
+    let mut list = list_watched(&*watches, current.id(), page)
+        .await
+        .map_err(watch_error)?;
     list.items.retain(|t| app::visible_to(t, Some(&current)));
     let mut responses = Vec::with_capacity(list.items.len());
     for topic in &list.items {

@@ -28,7 +28,7 @@ pub async fn notify_mentioned(
                 &Notification::new(next_id(), user.id(), actor_id, topic_id, comment_id, now)
                     .of_kind(NotificationKind::Mention),
             )
-            .await;
+            .await?;
         told += 1;
     }
     Ok(told)
@@ -77,6 +77,7 @@ mod tests {
         notifications
             .list_by_recipient(id, Page::first())
             .await
+            .unwrap()
             .len()
     }
 
@@ -118,7 +119,8 @@ mod tests {
         .unwrap();
         let listed = notifications
             .list_by_recipient(user(1, "alice_01").id(), Page::first())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(listed[0].kind(), NotificationKind::Mention);
     }
 

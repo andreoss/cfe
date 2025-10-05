@@ -290,27 +290,11 @@ async fn replace_tags(db: &Db, topic: &Topic) -> StorageResult<()> {
     .await
 }
 
-pub async fn load_topics(db: &Db, sql: String, params: Vec<Value>) -> Vec<Topic> {
-    let rows: Vec<TopicRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare topics");
-            let mapped = stmt
-                .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-                    Ok(topic_row(row))
-                })
-                .expect("query topics");
-            mapped.map(|r| r.expect("read topic")).collect()
-        })
-        .await;
-    let mut topics = Vec::with_capacity(rows.len());
-    for row in rows {
-        let tags = tags_for(db, row.id).await;
-        topics.push(to_topic(row, tags));
-    }
-    topics
-}
-
-async fn try_load_topics(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<Topic>> {
+pub async fn try_load_topics(
+    db: &Db,
+    sql: String,
+    params: Vec<Value>,
+) -> StorageResult<Vec<Topic>> {
     let rows: Vec<TopicRow> = db
         .try_call(move |conn| {
             let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;

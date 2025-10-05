@@ -185,11 +185,11 @@ pub trait AvatarRepository {
 
 #[async_trait::async_trait]
 pub trait BookmarkRepository {
-    async fn save(&self, bookmark: &Bookmark);
-    async fn delete(&self, user_id: UserId, topic_id: TopicId);
-    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> bool;
-    async fn list_topics(&self, user_id: UserId, page: Page) -> Vec<Topic>;
-    async fn count_topics(&self, user_id: UserId) -> u64;
+    async fn save(&self, bookmark: &Bookmark) -> StorageResult<()>;
+    async fn delete(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<()>;
+    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<bool>;
+    async fn list_topics(&self, user_id: UserId, page: Page) -> StorageResult<Vec<Topic>>;
+    async fn count_topics(&self, user_id: UserId) -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]
@@ -211,12 +211,16 @@ pub trait ReactionRepository {
 
 #[async_trait::async_trait]
 pub trait NotificationRepository {
-    async fn save(&self, notification: &Notification);
-    async fn update(&self, notification: &Notification);
-    async fn find_by_id(&self, id: NotificationId) -> Option<Notification>;
-    async fn list_by_recipient(&self, recipient_id: UserId, page: Page) -> Vec<Notification>;
-    async fn count_by_recipient(&self, recipient_id: UserId) -> u64;
-    async fn count_unread(&self, recipient_id: UserId) -> u64;
+    async fn save(&self, notification: &Notification) -> StorageResult<()>;
+    async fn update(&self, notification: &Notification) -> StorageResult<()>;
+    async fn find_by_id(&self, id: NotificationId) -> StorageResult<Option<Notification>>;
+    async fn list_by_recipient(
+        &self,
+        recipient_id: UserId,
+        page: Page,
+    ) -> StorageResult<Vec<Notification>>;
+    async fn count_by_recipient(&self, recipient_id: UserId) -> StorageResult<u64>;
+    async fn count_unread(&self, recipient_id: UserId) -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]
@@ -284,12 +288,12 @@ pub trait Challenge {
 
 #[async_trait::async_trait]
 pub trait WatchRepository {
-    async fn save(&self, watch: &Watch);
-    async fn delete(&self, user_id: UserId, topic_id: TopicId);
-    async fn find(&self, user_id: UserId, topic_id: TopicId) -> Option<Watch>;
-    async fn watchers(&self, topic_id: TopicId) -> Vec<UserId>;
-    async fn list_topics(&self, user_id: UserId, page: Page) -> Vec<Topic>;
-    async fn count_topics(&self, user_id: UserId) -> u64;
+    async fn save(&self, watch: &Watch) -> StorageResult<()>;
+    async fn delete(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<()>;
+    async fn find(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<Option<Watch>>;
+    async fn watchers(&self, topic_id: TopicId) -> StorageResult<Vec<UserId>>;
+    async fn list_topics(&self, user_id: UserId, page: Page) -> StorageResult<Vec<Topic>>;
+    async fn count_topics(&self, user_id: UserId) -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]

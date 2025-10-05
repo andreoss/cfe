@@ -1,8 +1,9 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    count, limit_value, load_topics, offset_value, tagged_columns, time_to_value, uuid_value,
+    limit_value, offset_value, tagged_columns, time_to_value, try_count, try_load_topics,
+    uuid_value,
 };
-use app::BookmarkRepository;
+use app::{BookmarkRepository, StorageError, StorageResult};
 use domain::{Bookmark, Page, Topic, TopicId, UserId};
 use rusqlite::types::Value;
 
@@ -18,53 +19,53 @@ impl SqliteBookmarkRepository {
 
 #[async_trait::async_trait]
 impl BookmarkRepository for SqliteBookmarkRepository {
-    async fn save(&self, bookmark: &Bookmark) {
+    async fn save(&self, bookmark: &Bookmark) -> StorageResult<()> {
         let params = vec![
             uuid_value(bookmark.user_id().as_uuid()),
             uuid_value(bookmark.topic_id().as_uuid()),
             time_to_value(bookmark.created_at()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO bookmarks (user_id, topic_id, created_at) VALUES (?, ?, ?) \
                  ON CONFLICT (user_id, topic_id) DO NOTHING",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn delete(&self, user_id: UserId, topic_id: TopicId) {
+    async fn delete(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "DELETE FROM bookmarks WHERE user_id = ? AND topic_id = ?",
                 vec![
                     uuid_value(user_id.as_uuid()),
                     uuid_value(topic_id.as_uuid()),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> bool {
+    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<bool> {
         let params = [
             uuid_value(user_id.as_uuid()),
             uuid_value(topic_id.as_uuid()),
         ];
         let count: i64 = self
             .db
-            .call(move |conn| {
+            .try_call(move |conn| {
                 conn.query_row(
                     "SELECT COUNT(*) FROM bookmarks WHERE user_id = ? AND topic_id = ?",
                     rusqlite::params_from_iter(params.iter()),
                     |row| row.get(0),
                 )
-                .expect("count bookmark")
+                .map_err(StorageError::new)
             })
-            .await;
-        count > 0
+            .await?;
+        Ok(count > 0)
     }
 
-    async fn list_topics(&self, user_id: UserId, page: Page) -> Vec<Topic> {
+    async fn list_topics(&self, user_id: UserId, page: Page) -> StorageResult<Vec<Topic>> {
         let columns = tagged_columns();
         let sql = format!(
             "SELECT {columns} FROM bookmarks b JOIN topics t ON t.id = b.topic_id \
@@ -76,11 +77,11 @@ impl BookmarkRepository for SqliteBookmarkRepository {
             limit_value(page),
             offset_value(page),
         ];
-        load_topics(&self.db, sql, params).await
+        try_load_topics(&self.db, sql, params).await
     }
 
-    async fn count_topics(&self, user_id: UserId) -> u64 {
-        count(
+    async fn count_topics(&self, user_id: UserId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM bookmarks b JOIN topics t ON t.id = b.topic_id \
              WHERE b.user_id = ? AND t.deleted_at IS NULL",

@@ -1,5 +1,5 @@
-use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic};
-use app::BookmarkRepository;
+use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, to_topic, try_tags_for};
+use app::{BookmarkRepository, StorageError, StorageResult};
 use domain::{Bookmark, Page, Topic, TopicId, UserId};
 use sqlx::MySqlPool;
 
@@ -15,7 +15,7 @@ impl MySqlBookmarkRepository {
 
 #[async_trait::async_trait]
 impl BookmarkRepository for MySqlBookmarkRepository {
-    async fn save(&self, bookmark: &Bookmark) {
+    async fn save(&self, bookmark: &Bookmark) -> StorageResult<()> {
         sqlx::query(
             "INSERT IGNORE INTO bookmarks (user_id, topic_id, created_at) VALUES (?, ?, ?)",
         )
@@ -24,19 +24,21 @@ impl BookmarkRepository for MySqlBookmarkRepository {
         .bind(bookmark.created_at())
         .execute(&self.pool)
         .await
-        .expect("insert bookmark");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn delete(&self, user_id: UserId, topic_id: TopicId) {
+    async fn delete(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<()> {
         sqlx::query("DELETE FROM bookmarks WHERE user_id = ? AND topic_id = ?")
             .bind(user_id.as_uuid())
             .bind(topic_id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete bookmark");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> bool {
+    async fn exists(&self, user_id: UserId, topic_id: TopicId) -> StorageResult<bool> {
         let count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM bookmarks WHERE user_id = ? AND topic_id = ?",
         )
@@ -44,11 +46,11 @@ impl BookmarkRepository for MySqlBookmarkRepository {
         .bind(topic_id.as_uuid())
         .fetch_one(&self.pool)
         .await
-        .expect("count bookmark");
-        count > 0
+        .map_err(StorageError::new)?;
+        Ok(count > 0)
     }
 
-    async fn list_topics(&self, user_id: UserId, page: Page) -> Vec<Topic> {
+    async fn list_topics(&self, user_id: UserId, page: Page) -> StorageResult<Vec<Topic>> {
         let rows = sqlx::query_as::<_, TopicRow>(&format!(
             "SELECT {} FROM bookmarks b JOIN topics t ON t.id = b.topic_id \
              WHERE b.user_id = ? AND t.deleted_at IS NULL \
@@ -64,16 +66,16 @@ impl BookmarkRepository for MySqlBookmarkRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query bookmarked topics");
+        .map_err(StorageError::new)?;
         let mut topics = Vec::with_capacity(rows.len());
         for row in rows {
-            let tags = tags_for(&self.pool, row.id).await;
+            let tags = try_tags_for(&self.pool, row.id).await?;
             topics.push(to_topic(row, tags));
         }
-        topics
+        Ok(topics)
     }
 
-    async fn count_topics(&self, user_id: UserId) -> u64 {
+    async fn count_topics(&self, user_id: UserId) -> StorageResult<u64> {
         let count = sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(*) FROM bookmarks b JOIN topics t ON t.id = b.topic_id \
              WHERE b.user_id = ? AND t.deleted_at IS NULL",
@@ -81,7 +83,7 @@ impl BookmarkRepository for MySqlBookmarkRepository {
         .bind(user_id.as_uuid())
         .fetch_one(&self.pool)
         .await
-        .expect("count bookmarked topics");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }

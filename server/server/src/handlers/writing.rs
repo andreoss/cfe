@@ -122,9 +122,13 @@ pub async fn post_comment_handler(
         || domain::NotificationId::new(uuid::Uuid::new_v4()),
         now,
     )
-    .await;
+    .await
+    .map_err(watch_error)?;
     let users = state.backend.users();
-    let watchers: Vec<domain::UserId> = watches.watchers(TopicId::new(topic_id)).await;
+    let watchers: Vec<domain::UserId> = watches
+        .watchers(TopicId::new(topic_id))
+        .await
+        .map_err(|_| storage_unavailable())?;
     let mut told: Vec<domain::UserId> = vec![already_told];
     told.extend(watchers);
     notify_mentioned(

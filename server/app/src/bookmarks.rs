@@ -1,4 +1,5 @@
 use crate::paging::Paged;
+use crate::ports::StorageResult;
 use crate::ports::{BookmarkRepository, StorageError, TopicRepository};
 use domain::{Bookmark, Page, Topic, TopicId, UserId};
 use time::OffsetDateTime;
@@ -21,7 +22,10 @@ pub async fn add_bookmark(
         .await
         .map_err(BookmarkError::Storage)?
         .ok_or(BookmarkError::TopicNotFound)?;
-    bookmarks.save(&Bookmark::new(user_id, topic_id, now)).await;
+    bookmarks
+        .save(&Bookmark::new(user_id, topic_id, now))
+        .await
+        .map_err(BookmarkError::Storage)?;
     Ok(())
 }
 
@@ -29,32 +33,32 @@ pub async fn remove_bookmark(
     bookmarks: &(impl BookmarkRepository + ?Sized),
     user_id: UserId,
     topic_id: TopicId,
-) {
-    bookmarks.delete(user_id, topic_id).await;
+) -> StorageResult<()> {
+    bookmarks.delete(user_id, topic_id).await
 }
 
 pub async fn list_bookmarked_topics(
     bookmarks: &(impl BookmarkRepository + ?Sized),
     user_id: UserId,
     page: Page,
-) -> Paged<Topic> {
-    let items = bookmarks.list_topics(user_id, page).await;
-    let total = bookmarks.count_topics(user_id).await;
-    Paged::new(items, page, total)
+) -> StorageResult<Paged<Topic>> {
+    let items = bookmarks.list_topics(user_id, page).await?;
+    let total = bookmarks.count_topics(user_id).await?;
+    Ok(Paged::new(items, page, total))
 }
 
 pub async fn is_bookmarked(
     bookmarks: &(impl BookmarkRepository + ?Sized),
     user_id: UserId,
     topic_id: TopicId,
-) -> bool {
+) -> StorageResult<bool> {
     bookmarks.exists(user_id, topic_id).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeBookmarkRepo, FakeTopicRepo};
+    use crate::test_support::{FakeBookmarkRepo, FakeTopicRepo, FaultBookmarkRepo};
     use domain::{Body, SectionId, TagSet, Title};
 
     fn user_id() -> UserId {
@@ -77,7 +81,11 @@ mod tests {
     async fn saves_a_topic_and_lists_it_back() {
         let topics = FakeTopicRepo::with(topic());
         let bookmarks = FakeBookmarkRepo::new();
-        assert!(!is_bookmarked(&bookmarks, user_id(), topic().id()).await);
+        assert!(
+            !is_bookmarked(&bookmarks, user_id(), topic().id())
+                .await
+                .unwrap()
+        );
         add_bookmark(
             &topics,
             &bookmarks,
@@ -87,8 +95,14 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(is_bookmarked(&bookmarks, user_id(), topic().id()).await);
-        let listed = list_bookmarked_topics(&bookmarks, user_id(), Page::first()).await;
+        assert!(
+            is_bookmarked(&bookmarks, user_id(), topic().id())
+                .await
+                .unwrap()
+        );
+        let listed = list_bookmarked_topics(&bookmarks, user_id(), Page::first())
+            .await
+            .unwrap();
         assert_eq!(listed.items.len(), 1);
         assert_eq!(listed.items[0].id(), topic().id());
     }
@@ -111,6 +125,7 @@ mod tests {
         assert_eq!(
             list_bookmarked_topics(&bookmarks, user_id(), Page::first())
                 .await
+                .unwrap()
                 .items
                 .len(),
             1
@@ -145,11 +160,18 @@ mod tests {
         )
         .await
         .unwrap();
-        remove_bookmark(&bookmarks, user_id(), topic().id()).await;
-        assert!(!is_bookmarked(&bookmarks, user_id(), topic().id()).await);
+        remove_bookmark(&bookmarks, user_id(), topic().id())
+            .await
+            .unwrap();
+        assert!(
+            !is_bookmarked(&bookmarks, user_id(), topic().id())
+                .await
+                .unwrap()
+        );
         assert!(
             list_bookmarked_topics(&bookmarks, user_id(), Page::first())
                 .await
+                .unwrap()
                 .items
                 .is_empty()
         );
@@ -169,12 +191,49 @@ mod tests {
         .await
         .unwrap();
         let other = UserId::new(uuid::Uuid::max());
-        assert!(!is_bookmarked(&bookmarks, other, topic().id()).await);
+        assert!(
+            !is_bookmarked(&bookmarks, other, topic().id())
+                .await
+                .unwrap()
+        );
         assert!(
             list_bookmarked_topics(&bookmarks, other, Page::first())
                 .await
+                .unwrap()
                 .items
                 .is_empty()
         );
+    }
+
+    #[tokio::test]
+    async fn a_bookmark_that_cannot_be_stored_is_a_storage_fault() {
+        let topics = FakeTopicRepo::with(topic());
+        let result = add_bookmark(
+            &topics,
+            &FaultBookmarkRepo,
+            user_id(),
+            topic().id(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(BookmarkError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_bookmark_that_cannot_be_dropped_is_a_storage_fault() {
+        let result = remove_bookmark(&FaultBookmarkRepo, user_id(), topic().id()).await;
+        assert_eq!(result, Err(StorageError::new("away")));
+    }
+
+    #[tokio::test]
+    async fn a_bookmark_that_cannot_be_checked_is_a_storage_fault() {
+        let result = is_bookmarked(&FaultBookmarkRepo, user_id(), topic().id()).await;
+        assert_eq!(result, Err(StorageError::new("away")));
+    }
+
+    #[tokio::test]
+    async fn a_bookmark_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = list_bookmarked_topics(&FaultBookmarkRepo, user_id(), Page::first()).await;
+        assert!(result.is_err());
     }
 }
