@@ -38,7 +38,10 @@ pub async fn ban_user(
         .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     let ban = Ban::new(moderator.id(), reason, now, until);
-    enforcement.save_ban(target_id, &ban).await;
+    enforcement
+        .save_ban(target_id, &ban)
+        .await
+        .map_err(EnforcementError::Storage)?;
     sessions
         .delete_for_user(target_id)
         .await
@@ -52,7 +55,10 @@ pub async fn lift_ban(
     target_id: UserId,
 ) -> Result<(), EnforcementError> {
     require_moderator(moderator)?;
-    enforcement.delete_ban(target_id).await;
+    enforcement
+        .delete_ban(target_id)
+        .await
+        .map_err(EnforcementError::Storage)?;
     Ok(())
 }
 
@@ -60,11 +66,12 @@ pub async fn active_ban(
     enforcement: &(impl EnforcementRepository + ?Sized),
     user_id: UserId,
     now: OffsetDateTime,
-) -> Option<Ban> {
+) -> Result<Option<Ban>, EnforcementError> {
     enforcement
         .find_ban(user_id)
         .await
-        .filter(|b| b.is_active_at(now))
+        .map_err(EnforcementError::Storage)
+        .map(|ban| ban.filter(|b| b.is_active_at(now)))
 }
 
 pub async fn promote_to_moderator(
@@ -125,26 +132,40 @@ pub async fn warn_user(
         .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     let warning = Warning::new(id, target_id, moderator.id(), reason, now);
-    enforcement.save_warning(&warning).await;
+    enforcement
+        .save_warning(&warning)
+        .await
+        .map_err(EnforcementError::Storage)?;
     Ok(warning)
 }
 
 pub async fn list_warnings(
     enforcement: &(impl EnforcementRepository + ?Sized),
     user_id: UserId,
-) -> Vec<Warning> {
-    enforcement.list_warnings(user_id).await
+) -> Result<Vec<Warning>, EnforcementError> {
+    enforcement
+        .list_warnings(user_id)
+        .await
+        .map_err(EnforcementError::Storage)
 }
 
 pub async fn acknowledge_warnings(
     enforcement: &(impl EnforcementRepository + ?Sized),
     user_id: UserId,
-) {
-    for warning in enforcement.list_warnings(user_id).await {
+) -> Result<(), EnforcementError> {
+    for warning in enforcement
+        .list_warnings(user_id)
+        .await
+        .map_err(EnforcementError::Storage)?
+    {
         if !warning.is_acknowledged() {
-            enforcement.save_warning(&warning.acknowledged()).await;
+            enforcement
+                .save_warning(&warning.acknowledged())
+                .await
+                .map_err(EnforcementError::Storage)?;
         }
     }
+    Ok(())
 }
 
 pub async fn ignore_user(
@@ -161,7 +182,10 @@ pub async fn ignore_user(
         .await
         .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
-    enforcement.save_ignore(actor.id(), target_id).await;
+    enforcement
+        .save_ignore(actor.id(), target_id)
+        .await
+        .map_err(EnforcementError::Storage)?;
     Ok(())
 }
 
@@ -169,21 +193,30 @@ pub async fn stop_ignoring(
     enforcement: &(impl EnforcementRepository + ?Sized),
     actor: &User,
     target_id: UserId,
-) {
-    enforcement.delete_ignore(actor.id(), target_id).await;
+) -> Result<(), EnforcementError> {
+    enforcement
+        .delete_ignore(actor.id(), target_id)
+        .await
+        .map_err(EnforcementError::Storage)?;
+    Ok(())
 }
 
 pub async fn ignored_by(
     enforcement: &(impl EnforcementRepository + ?Sized),
     user_id: UserId,
-) -> Vec<UserId> {
-    enforcement.list_ignored(user_id).await
+) -> Result<Vec<UserId>, EnforcementError> {
+    enforcement
+        .list_ignored(user_id)
+        .await
+        .map_err(EnforcementError::Storage)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeEnforcementRepo, FakeSessionRepo, FakeUserRepo};
+    use crate::test_support::{
+        FakeEnforcementRepo, FakeSessionRepo, FakeUserRepo, FaultEnforcementRepo,
+    };
     use domain::{Email, Session, SessionId, SessionToken, Username};
     use time::Duration;
 
@@ -249,6 +282,7 @@ mod tests {
         assert!(
             active_ban(&enforcement, plain().id(), OffsetDateTime::UNIX_EPOCH)
                 .await
+                .unwrap()
                 .is_some()
         );
         assert!(
@@ -330,11 +364,13 @@ mod tests {
         assert!(
             active_ban(&enforcement, plain().id(), start)
                 .await
+                .unwrap()
                 .is_some()
         );
         assert!(
             active_ban(&enforcement, plain().id(), start + Duration::days(2))
                 .await
+                .unwrap()
                 .is_none()
         );
     }
@@ -360,6 +396,7 @@ mod tests {
         assert!(
             active_ban(&enforcement, plain().id(), OffsetDateTime::UNIX_EPOCH)
                 .await
+                .unwrap()
                 .is_none()
         );
     }
@@ -387,12 +424,13 @@ mod tests {
         )
         .await
         .unwrap();
-        let theirs = list_warnings(&enforcement, plain().id()).await;
+        let theirs = list_warnings(&enforcement, plain().id()).await.unwrap();
         assert_eq!(theirs.len(), 1);
         assert!(!theirs[0].is_acknowledged());
         assert!(
             list_warnings(&enforcement, moderator().id())
                 .await
+                .unwrap()
                 .is_empty()
         );
     }
@@ -454,8 +492,10 @@ mod tests {
             .await
             .unwrap();
         }
-        acknowledge_warnings(&enforcement, plain().id()).await;
-        let theirs = list_warnings(&enforcement, plain().id()).await;
+        acknowledge_warnings(&enforcement, plain().id())
+            .await
+            .unwrap();
+        let theirs = list_warnings(&enforcement, plain().id()).await.unwrap();
         assert_eq!(theirs.len(), 2);
         assert!(theirs.iter().all(|w| w.is_acknowledged()));
     }
@@ -467,10 +507,15 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            ignored_by(&enforcement, moderator().id()).await,
+            ignored_by(&enforcement, moderator().id()).await.unwrap(),
             vec![plain().id()]
         );
-        assert!(ignored_by(&enforcement, plain().id()).await.is_empty());
+        assert!(
+            ignored_by(&enforcement, plain().id())
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -488,9 +533,120 @@ mod tests {
                 .await
                 .unwrap();
         }
-        assert_eq!(ignored_by(&enforcement, moderator().id()).await.len(), 1);
-        stop_ignoring(&enforcement, &moderator(), plain().id()).await;
-        assert!(ignored_by(&enforcement, moderator().id()).await.is_empty());
+        assert_eq!(
+            ignored_by(&enforcement, moderator().id())
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        stop_ignoring(&enforcement, &moderator(), plain().id())
+            .await
+            .unwrap();
+        assert!(
+            ignored_by(&enforcement, moderator().id())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+    #[tokio::test]
+    async fn a_ban_that_cannot_be_stored_is_a_storage_fault() {
+        let (users, sessions, _) = seeded().await;
+        let result = ban_user(
+            &users,
+            &sessions,
+            &FaultEnforcementRepo,
+            &moderator(),
+            plain().id(),
+            reason(),
+            OffsetDateTime::UNIX_EPOCH,
+            None,
+        )
+        .await;
+        assert!(matches!(result, Err(EnforcementError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_ban_that_cannot_be_lifted_is_a_storage_fault() {
+        let result = lift_ban(&FaultEnforcementRepo, &moderator(), plain().id()).await;
+        assert_eq!(
+            result,
+            Err(EnforcementError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_ban_that_cannot_be_read_is_a_storage_fault() {
+        let result = active_ban(
+            &FaultEnforcementRepo,
+            plain().id(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(EnforcementError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_warning_that_cannot_be_stored_is_a_storage_fault() {
+        let (users, _, _) = seeded().await;
+        let result = warn_user(
+            &users,
+            &FaultEnforcementRepo,
+            &moderator(),
+            WarningId::new(uuid::Uuid::nil()),
+            plain().id(),
+            reason(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(EnforcementError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn warnings_that_cannot_be_listed_are_a_storage_fault() {
+        let result = list_warnings(&FaultEnforcementRepo, plain().id()).await;
+        assert_eq!(
+            result,
+            Err(EnforcementError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn acknowledgements_that_cannot_be_saved_are_a_storage_fault() {
+        let result = acknowledge_warnings(&FaultEnforcementRepo, plain().id()).await;
+        assert_eq!(
+            result,
+            Err(EnforcementError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ignore_that_cannot_be_stored_is_a_storage_fault() {
+        let (users, _, _) = seeded().await;
+        let result = ignore_user(&users, &FaultEnforcementRepo, &moderator(), plain().id()).await;
+        assert!(matches!(result, Err(EnforcementError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_ignore_that_cannot_be_dropped_is_a_storage_fault() {
+        let result = stop_ignoring(&FaultEnforcementRepo, &moderator(), plain().id()).await;
+        assert_eq!(
+            result,
+            Err(EnforcementError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn an_ignore_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = ignored_by(&FaultEnforcementRepo, plain().id()).await;
+        assert_eq!(
+            result,
+            Err(EnforcementError::Storage(StorageError::new("away")))
+        );
     }
 }
 

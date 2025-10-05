@@ -92,7 +92,8 @@ pub async fn activity_handler(
         viewer.as_ref().map(|u| u.id()),
         30,
     )
-    .await;
+    .await
+    .map_err(|_| storage_unavailable())?;
     let items: Vec<ContentItem> = items
         .into_iter()
         .filter(|item| match item {

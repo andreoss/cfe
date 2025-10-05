@@ -69,7 +69,7 @@ pub struct WarningResponse {
     pub acknowledged: bool,
 }
 
-fn enforcement_error(e: EnforcementError) -> (StatusCode, Json<ErrorResponse>) {
+pub(super) fn enforcement_error(e: EnforcementError) -> (StatusCode, Json<ErrorResponse>) {
     match e {
         EnforcementError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
         EnforcementError::UserNotFound => error(StatusCode::NOT_FOUND, "user not found"),
@@ -135,7 +135,9 @@ pub async fn ban_state_handler(
     }
     let target = find_user_id(&state, &username).await?;
     let enforcement = state.backend.enforcement();
-    let ban = active_ban(&*enforcement, target, OffsetDateTime::now_utc()).await;
+    let ban = active_ban(&*enforcement, target, OffsetDateTime::now_utc())
+        .await
+        .map_err(enforcement_error)?;
     Ok(Json(ban_state_of(ban.as_ref())))
 }
 
@@ -160,7 +162,7 @@ pub async fn list_address_blocks_handler(
         return Err(error(StatusCode::FORBIDDEN, "moderator role required"));
     }
     let abuse = state.backend.abuse();
-    let blocks = list_address_blocks(&*abuse).await;
+    let blocks = list_address_blocks(&*abuse).await.map_err(abuse_error)?;
     let mut responses = Vec::with_capacity(blocks.len());
     for block in blocks {
         responses.push(block_response(&block)?);
@@ -234,8 +236,14 @@ pub async fn list_address_posts_handler(
     let page = to_page(&params)?;
     let abuse = state.backend.abuse();
     let users = state.backend.users();
-    let posts = abuse.posts_from_address(&addr, page).await;
-    let total = abuse.count_posts_from_address(&addr).await;
+    let posts = abuse
+        .posts_from_address(&addr, page)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    let total = abuse
+        .count_posts_from_address(&addr)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let mut responses = Vec::with_capacity(posts.len());
     for post in &posts {
         let username = match users.find_by_id(post.user_id()).await {
@@ -391,11 +399,12 @@ pub async fn warn_user_handler(
 pub async fn my_warnings_handler(
     State(state): State<AppState>,
     CurrentUser(current): CurrentUser,
-) -> Json<Vec<WarningResponse>> {
+) -> Result<Json<Vec<WarningResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let enforcement = state.backend.enforcement();
-    Json(
+    Ok(Json(
         list_warnings(&*enforcement, current.id())
             .await
+            .map_err(enforcement_error)?
             .into_iter()
             .map(|w| WarningResponse {
                 id: w.id().as_uuid().to_string(),
@@ -407,16 +416,18 @@ pub async fn my_warnings_handler(
                 acknowledged: w.is_acknowledged(),
             })
             .collect(),
-    )
+    ))
 }
 
 pub async fn acknowledge_warnings_handler(
     State(state): State<AppState>,
     CurrentUser(current): CurrentUser,
-) -> StatusCode {
+) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let enforcement = state.backend.enforcement();
-    acknowledge_warnings(&*enforcement, current.id()).await;
-    StatusCode::NO_CONTENT
+    acknowledge_warnings(&*enforcement, current.id())
+        .await
+        .map_err(enforcement_error)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Serialize)]
@@ -445,7 +456,9 @@ pub async fn stop_ignoring_handler(
 ) -> Result<Json<IgnoreStateResponse>, (StatusCode, Json<ErrorResponse>)> {
     let target = find_user_id(&state, &username).await?;
     let enforcement = state.backend.enforcement();
-    stop_ignoring(&*enforcement, &current, target).await;
+    stop_ignoring(&*enforcement, &current, target)
+        .await
+        .map_err(enforcement_error)?;
     Ok(Json(IgnoreStateResponse { ignored: false }))
 }
 
@@ -459,6 +472,7 @@ pub async fn ignore_state_handler(
     Ok(Json(IgnoreStateResponse {
         ignored: ignored_by(&*enforcement, current.id())
             .await
+            .map_err(enforcement_error)?
             .contains(&target),
     }))
 }

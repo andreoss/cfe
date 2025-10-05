@@ -429,7 +429,8 @@ pub async fn create_topic_handler(
             Some(domain::PostRef::Topic(topic.id())),
             now,
         )
-        .await;
+        .await
+        .map_err(abuse_error)?;
     }
     topic_response(&state, &topic).await
 }

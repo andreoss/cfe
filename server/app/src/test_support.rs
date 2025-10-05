@@ -941,42 +941,47 @@ impl FakeEnforcementRepo {
 
 #[async_trait::async_trait]
 impl EnforcementRepository for FakeEnforcementRepo {
-    async fn save_ban(&self, user_id: UserId, ban: &Ban) {
+    async fn save_ban(&self, user_id: UserId, ban: &Ban) -> StorageResult<()> {
         let mut bans = self.bans.lock().unwrap();
         bans.retain(|(id, _)| *id != user_id);
         bans.push((user_id, ban.clone()));
+        Ok(())
     }
 
-    async fn find_ban(&self, user_id: UserId) -> Option<Ban> {
-        self.bans
+    async fn find_ban(&self, user_id: UserId) -> StorageResult<Option<Ban>> {
+        Ok(self
+            .bans
             .lock()
             .unwrap()
             .iter()
             .find(|(id, _)| *id == user_id)
-            .map(|(_, b)| b.clone())
+            .map(|(_, b)| b.clone()))
     }
 
-    async fn delete_ban(&self, user_id: UserId) {
+    async fn delete_ban(&self, user_id: UserId) -> StorageResult<()> {
         self.bans.lock().unwrap().retain(|(id, _)| *id != user_id);
+        Ok(())
     }
 
-    async fn save_warning(&self, warning: &Warning) {
+    async fn save_warning(&self, warning: &Warning) -> StorageResult<()> {
         let mut warnings = self.warnings.lock().unwrap();
         warnings.retain(|w| w.id() != warning.id());
         warnings.push(warning.clone());
+        Ok(())
     }
 
-    async fn list_warnings(&self, user_id: UserId) -> Vec<Warning> {
-        self.warnings
+    async fn list_warnings(&self, user_id: UserId) -> StorageResult<Vec<Warning>> {
+        Ok(self
+            .warnings
             .lock()
             .unwrap()
             .iter()
             .filter(|w| w.user_id() == user_id)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn save_ignore(&self, user_id: UserId, ignored_id: UserId) {
+    async fn save_ignore(&self, user_id: UserId, ignored_id: UserId) -> StorageResult<()> {
         let mut ignores = self.ignores.lock().unwrap();
         if !ignores
             .iter()
@@ -984,23 +989,63 @@ impl EnforcementRepository for FakeEnforcementRepo {
         {
             ignores.push((user_id, ignored_id));
         }
+        Ok(())
     }
 
-    async fn delete_ignore(&self, user_id: UserId, ignored_id: UserId) {
+    async fn delete_ignore(&self, user_id: UserId, ignored_id: UserId) -> StorageResult<()> {
         self.ignores
             .lock()
             .unwrap()
             .retain(|(a, b)| !(*a == user_id && *b == ignored_id));
+        Ok(())
     }
 
-    async fn list_ignored(&self, user_id: UserId) -> Vec<UserId> {
-        self.ignores
+    async fn list_ignored(&self, user_id: UserId) -> StorageResult<Vec<UserId>> {
+        Ok(self
+            .ignores
             .lock()
             .unwrap()
             .iter()
             .filter(|(a, _)| *a == user_id)
             .map(|(_, b)| *b)
-            .collect()
+            .collect())
+    }
+}
+
+pub struct FaultEnforcementRepo;
+
+#[async_trait::async_trait]
+impl EnforcementRepository for FaultEnforcementRepo {
+    async fn save_ban(&self, _user_id: UserId, _ban: &Ban) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_ban(&self, _user_id: UserId) -> StorageResult<Option<Ban>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete_ban(&self, _user_id: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn save_warning(&self, _warning: &Warning) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_warnings(&self, _user_id: UserId) -> StorageResult<Vec<Warning>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn save_ignore(&self, _user_id: UserId, _ignored_id: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete_ignore(&self, _user_id: UserId, _ignored_id: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_ignored(&self, _user_id: UserId) -> StorageResult<Vec<UserId>> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1160,55 +1205,68 @@ impl FakeAbuseRepo {
 
 #[async_trait::async_trait]
 impl AbuseRepository for FakeAbuseRepo {
-    async fn find_address_block(&self, addr: &Address) -> Option<AddressBlock> {
-        self.blocks
+    async fn find_address_block(&self, addr: &Address) -> StorageResult<Option<AddressBlock>> {
+        Ok(self
+            .blocks
             .lock()
             .unwrap()
             .iter()
             .find(|b| b.addr() == addr)
-            .cloned()
+            .cloned())
     }
 
-    async fn save_address_block(&self, addr: &Address, block: &AddressBlock) {
+    async fn save_address_block(&self, _addr: &Address, block: &AddressBlock) -> StorageResult<()> {
         self.insert_block(block.clone());
-        let _ = addr;
+        Ok(())
     }
 
-    async fn delete_address_block(&self, addr: &Address) {
+    async fn delete_address_block(&self, addr: &Address) -> StorageResult<()> {
         let mut blocks = self.blocks.lock().unwrap();
         blocks.retain(|b| b.addr() != addr);
+        Ok(())
     }
 
-    async fn list_address_blocks(&self) -> Vec<AddressBlock> {
-        self.blocks.lock().unwrap().clone()
+    async fn list_address_blocks(&self) -> StorageResult<Vec<AddressBlock>> {
+        Ok(self.blocks.lock().unwrap().clone())
     }
 
-    async fn count_posts_by_address(&self, addr: &Address, since: OffsetDateTime) -> u64 {
-        self.posts
+    async fn count_posts_by_address(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Ok(self
+            .posts
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, a, _, at)| a == addr && *at >= since)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn last_post_by_user(&self, user_id: UserId) -> Option<OffsetDateTime> {
-        self.posts
+    async fn last_post_by_user(&self, user_id: UserId) -> StorageResult<Option<OffsetDateTime>> {
+        Ok(self
+            .posts
             .lock()
             .unwrap()
             .iter()
             .filter(|(u, _, _, _)| *u == user_id)
             .map(|(_, _, _, at)| *at)
-            .max()
+            .max())
     }
 
-    async fn count_posts_by_user(&self, user_id: UserId, since: OffsetDateTime) -> u64 {
-        self.posts
+    async fn count_posts_by_user(
+        &self,
+        user_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Ok(self
+            .posts
             .lock()
             .unwrap()
             .iter()
             .filter(|(u, _, _, at)| *u == user_id && *at >= since)
-            .count() as u64
+            .count() as u64)
     }
 
     async fn record_post(
@@ -1218,7 +1276,7 @@ impl AbuseRepository for FakeAbuseRepo {
         client: Option<&ClientString>,
         target: Option<PostRef>,
         at: OffsetDateTime,
-    ) {
+    ) -> StorageResult<()> {
         self.posts
             .lock()
             .unwrap()
@@ -1226,23 +1284,35 @@ impl AbuseRepository for FakeAbuseRepo {
         if let Some(target) = target {
             self.refs.lock().unwrap().push((addr.clone(), target, at));
         }
+        Ok(())
     }
 
-    async fn refs_from_address_since(&self, addr: &Address, since: OffsetDateTime) -> Vec<PostRef> {
-        self.refs
+    async fn refs_from_address_since(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<Vec<PostRef>> {
+        Ok(self
+            .refs
             .lock()
             .unwrap()
             .iter()
             .filter(|(a, _, at)| a == addr && *at >= since)
             .map(|(_, r, _)| *r)
-            .collect()
+            .collect())
     }
 
-    async fn record_sign_in_failure(&self, username: &str, addr: &Address, at: OffsetDateTime) {
+    async fn record_sign_in_failure(
+        &self,
+        username: &str,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()> {
         self.failures
             .lock()
             .unwrap()
             .push((username.to_owned(), addr.clone(), at));
+        Ok(())
     }
 
     async fn count_sign_in_failures(
@@ -1250,36 +1320,50 @@ impl AbuseRepository for FakeAbuseRepo {
         username: &str,
         addr: &Address,
         since: OffsetDateTime,
-    ) -> u64 {
-        self.failures
+    ) -> StorageResult<u64> {
+        Ok(self
+            .failures
             .lock()
             .unwrap()
             .iter()
             .filter(|(u, a, at)| u == username && a == addr && *at >= since)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn clear_sign_in_failures(&self, username: &str) {
+    async fn clear_sign_in_failures(&self, username: &str) -> StorageResult<()> {
         self.failures
             .lock()
             .unwrap()
             .retain(|(u, _, _)| u != username);
+        Ok(())
     }
 
-    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> bool {
-        self.seen
+    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> StorageResult<bool> {
+        Ok(self
+            .seen
             .lock()
             .unwrap()
             .iter()
-            .any(|(u, a)| *u == user_id && a == addr)
+            .any(|(u, a)| *u == user_id && a == addr))
     }
 
-    async fn remember_address(&self, user_id: UserId, addr: &Address, _at: OffsetDateTime) {
+    async fn remember_address(
+        &self,
+        user_id: UserId,
+        addr: &Address,
+        _at: OffsetDateTime,
+    ) -> StorageResult<()> {
         self.seen.lock().unwrap().push((user_id, addr.clone()));
+        Ok(())
     }
 
-    async fn posts_from_address(&self, addr: &Address, page: Page) -> Vec<AddressPost> {
-        self.posts
+    async fn posts_from_address(
+        &self,
+        addr: &Address,
+        page: Page,
+    ) -> StorageResult<Vec<AddressPost>> {
+        Ok(self
+            .posts
             .lock()
             .unwrap()
             .iter()
@@ -1287,16 +1371,128 @@ impl AbuseRepository for FakeAbuseRepo {
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
             .map(|(u, a, c, at)| AddressPost::new(*u, a.clone(), c.clone(), *at))
-            .collect()
+            .collect())
     }
 
-    async fn count_posts_from_address(&self, addr: &Address) -> u64 {
-        self.posts
+    async fn count_posts_from_address(&self, addr: &Address) -> StorageResult<u64> {
+        Ok(self
+            .posts
             .lock()
             .unwrap()
             .iter()
             .filter(|(_, a, _, _)| a == addr)
-            .count() as u64
+            .count() as u64)
+    }
+}
+
+pub struct FaultAbuseRepo;
+
+#[async_trait::async_trait]
+impl AbuseRepository for FaultAbuseRepo {
+    async fn find_address_block(&self, _addr: &Address) -> StorageResult<Option<AddressBlock>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn save_address_block(
+        &self,
+        _addr: &Address,
+        _block: &AddressBlock,
+    ) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete_address_block(&self, _addr: &Address) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_address_blocks(&self) -> StorageResult<Vec<AddressBlock>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_posts_by_address(
+        &self,
+        _addr: &Address,
+        _since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_posts_by_user(
+        &self,
+        _user_id: UserId,
+        _since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn last_post_by_user(&self, _user_id: UserId) -> StorageResult<Option<OffsetDateTime>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn record_post(
+        &self,
+        _user_id: UserId,
+        _addr: &Address,
+        _client: Option<&ClientString>,
+        _target: Option<PostRef>,
+        _at: OffsetDateTime,
+    ) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn refs_from_address_since(
+        &self,
+        _addr: &Address,
+        _since: OffsetDateTime,
+    ) -> StorageResult<Vec<PostRef>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn record_sign_in_failure(
+        &self,
+        _username: &str,
+        _addr: &Address,
+        _at: OffsetDateTime,
+    ) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_sign_in_failures(
+        &self,
+        _username: &str,
+        _addr: &Address,
+        _since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn clear_sign_in_failures(&self, _username: &str) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn has_seen_address(&self, _user_id: UserId, _addr: &Address) -> StorageResult<bool> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn remember_address(
+        &self,
+        _user_id: UserId,
+        _addr: &Address,
+        _at: OffsetDateTime,
+    ) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn posts_from_address(
+        &self,
+        _addr: &Address,
+        _page: Page,
+    ) -> StorageResult<Vec<AddressPost>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_posts_from_address(&self, _addr: &Address) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
     }
 }
 

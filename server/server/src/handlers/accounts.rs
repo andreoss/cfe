@@ -110,7 +110,9 @@ pub async fn sign_in_handler(
         Ok(user) => user,
         Err(e) => {
             if let Some(addr) = &ip {
-                record_sign_in_failure(&*abuse, &username, addr, now).await;
+                record_sign_in_failure(&*abuse, &username, addr, now)
+                    .await
+                    .map_err(|_| storage_unavailable())?;
             }
             return Err(match e {
                 SignInError::NotFound => error(StatusCode::UNAUTHORIZED, "invalid credentials"),
@@ -121,9 +123,14 @@ pub async fn sign_in_handler(
             });
         }
     };
-    clear_sign_in_failures(&*abuse, &username).await;
+    clear_sign_in_failures(&*abuse, &username)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let enforcement = state.backend.enforcement();
-    if let Some(ban) = active_ban(&*enforcement, user.id(), now).await {
+    if let Some(ban) = active_ban(&*enforcement, user.id(), now)
+        .await
+        .map_err(enforcement_error)?
+    {
         return Err(error(
             StatusCode::FORBIDDEN,
             &format!("account suspended: {}", ban.reason().as_str()),
@@ -133,7 +140,9 @@ pub async fn sign_in_handler(
         .await
         .map_err(|_| storage_unavailable())?;
     if let Some(addr) = &ip {
-        notice_of_new_network(&*abuse, &*state.mailer, &user, addr, now).await;
+        notice_of_new_network(&*abuse, &*state.mailer, &user, addr, now)
+            .await
+            .map_err(|_| storage_unavailable())?;
     }
     Ok((jar.add(session_cookie(&token)), to_response(&user)))
 }

@@ -16,7 +16,7 @@ pub async fn settle_standing(
         if !user.is_active() || user.role().is_moderator() {
             continue;
         }
-        if enforcement.find_ban(user.id()).await.is_some() {
+        if enforcement.find_ban(user.id()).await?.is_some() {
             continue;
         }
         enforcement
@@ -24,7 +24,7 @@ pub async fn settle_standing(
                 user.id(),
                 &Ban::new(UserId::scheduled_work(), reason.clone(), now, None),
             )
-            .await;
+            .await?;
         blocked.push(user.id());
     }
     Ok(blocked)
@@ -119,7 +119,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(blocked.len(), 1);
-        assert!(bans.find_ban(blocked[0]).await.is_some());
+        assert!(bans.find_ban(blocked[0]).await.unwrap().is_some());
     }
 
     #[tokio::test]
@@ -154,7 +154,8 @@ mod tests {
                 None,
             ),
         )
-        .await;
+        .await
+        .unwrap();
         let blocked = settle_standing(&users, &bans, SCORE_MIN, OffsetDateTime::UNIX_EPOCH)
             .await
             .unwrap();
@@ -300,7 +301,7 @@ mod tests {
         .unwrap();
         assert_eq!(report.blocked, 1);
         assert_eq!(report.dropped, 1);
-        assert!(bans.find_ban(fallen.id()).await.is_some());
+        assert!(bans.find_ban(fallen.id()).await.unwrap().is_some());
         assert!(
             !users
                 .find_by_id(stale.id())

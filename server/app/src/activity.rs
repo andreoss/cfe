@@ -1,4 +1,4 @@
-use crate::ports::{ActivityRepository, EnforcementRepository};
+use crate::ports::{ActivityRepository, EnforcementRepository, StorageResult};
 use domain::{ContentItem, UserId};
 
 pub async fn recent_activity(
@@ -6,16 +6,16 @@ pub async fn recent_activity(
     enforcement: &(impl EnforcementRepository + ?Sized),
     viewer_id: Option<UserId>,
     limit: u32,
-) -> Vec<ContentItem> {
+) -> StorageResult<Vec<ContentItem>> {
     let items = activity.recent(limit).await;
     let ignored = match viewer_id {
-        Some(id) => enforcement.list_ignored(id).await,
+        Some(id) => enforcement.list_ignored(id).await?,
         None => Vec::new(),
     };
     if ignored.is_empty() {
-        return items;
+        return Ok(items);
     }
-    items
+    let collected = items
         .into_iter()
         .filter(|item| {
             let author = match item {
@@ -24,7 +24,8 @@ pub async fn recent_activity(
             };
             !ignored.contains(&author)
         })
-        .collect()
+        .collect();
+    Ok(collected)
 }
 
 #[cfg(test)]
@@ -72,7 +73,9 @@ mod tests {
             comment_by(other(), "Newest comment"),
         ]);
         let enforcement = FakeEnforcementRepo::new();
-        let items = recent_activity(&activity, &enforcement, None, 20).await;
+        let items = recent_activity(&activity, &enforcement, None, 20)
+            .await
+            .unwrap();
         assert_eq!(items.len(), 2);
         assert!(matches!(items[0], ContentItem::Topic(_)));
         assert!(matches!(items[1], ContentItem::Comment(_)));
@@ -82,7 +85,9 @@ mod tests {
     async fn passes_the_limit_through() {
         let activity = FakeActivityRepo::with(Vec::new());
         let enforcement = FakeEnforcementRepo::new();
-        recent_activity(&activity, &enforcement, None, 7).await;
+        recent_activity(&activity, &enforcement, None, 7)
+            .await
+            .unwrap();
         assert_eq!(activity.last_limit(), Some(7));
     }
 
@@ -93,8 +98,10 @@ mod tests {
             comment_by(other(), "From someone ignored"),
         ]);
         let enforcement = FakeEnforcementRepo::new();
-        enforcement.save_ignore(author(), other()).await;
-        let items = recent_activity(&activity, &enforcement, Some(author()), 20).await;
+        enforcement.save_ignore(author(), other()).await.unwrap();
+        let items = recent_activity(&activity, &enforcement, Some(author()), 20)
+            .await
+            .unwrap();
         assert_eq!(items.len(), 1);
         assert!(matches!(items[0], ContentItem::Topic(_)));
     }
@@ -106,8 +113,10 @@ mod tests {
             comment_by(other(), "From someone ignored"),
         ]);
         let enforcement = FakeEnforcementRepo::new();
-        enforcement.save_ignore(author(), other()).await;
-        let items = recent_activity(&activity, &enforcement, None, 20).await;
+        enforcement.save_ignore(author(), other()).await.unwrap();
+        let items = recent_activity(&activity, &enforcement, None, 20)
+            .await
+            .unwrap();
         assert_eq!(items.len(), 2);
     }
 }

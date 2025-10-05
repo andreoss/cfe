@@ -1,4 +1,4 @@
-use app::EnforcementRepository;
+use app::{EnforcementRepository, StorageError, StorageResult};
 use domain::{Ban, Reason, UserId, Warning, WarningId};
 use sqlx::{FromRow, MySqlPool};
 use time::OffsetDateTime;
@@ -41,7 +41,7 @@ struct WarningRow {
 
 #[async_trait::async_trait]
 impl EnforcementRepository for MySqlEnforcementRepository {
-    async fn save_ban(&self, user_id: UserId, ban: &Ban) {
+    async fn save_ban(&self, user_id: UserId, ban: &Ban) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO bans (user_id, moderator_id, reason, banned_at, until) \
              VALUES (?, ?, ?, ?, ?) \
@@ -55,36 +55,40 @@ impl EnforcementRepository for MySqlEnforcementRepository {
         .bind(ban.until())
         .execute(&self.pool)
         .await
-        .expect("insert ban");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_ban(&self, user_id: UserId) -> Option<Ban> {
+    async fn find_ban(&self, user_id: UserId) -> StorageResult<Option<Ban>> {
         let row = sqlx::query_as::<_, BanRow>(
             "SELECT moderator_id, reason, banned_at, until FROM bans WHERE user_id = ?",
         )
         .bind(user_id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query ban")?;
-        Some(Ban::new(
-            row.moderator_id
-                .map(UserId::new)
-                .unwrap_or_else(UserId::scheduled_work),
-            Reason::parse(&row.reason).expect("stored reason is valid"),
-            row.banned_at,
-            row.until,
-        ))
+        .map_err(StorageError::new)?;
+        Ok(row.map(|row| {
+            Ban::new(
+                row.moderator_id
+                    .map(UserId::new)
+                    .unwrap_or_else(UserId::scheduled_work),
+                Reason::parse(&row.reason).expect("stored reason is valid"),
+                row.banned_at,
+                row.until,
+            )
+        }))
     }
 
-    async fn delete_ban(&self, user_id: UserId) {
+    async fn delete_ban(&self, user_id: UserId) -> StorageResult<()> {
         sqlx::query("DELETE FROM bans WHERE user_id = ?")
             .bind(user_id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete ban");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn save_warning(&self, warning: &Warning) {
+    async fn save_warning(&self, warning: &Warning) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO warnings (id, user_id, moderator_id, reason, created_at, acknowledged) \
              VALUES (?, ?, ?, ?, ?, ?) \
@@ -98,18 +102,19 @@ impl EnforcementRepository for MySqlEnforcementRepository {
         .bind(warning.is_acknowledged())
         .execute(&self.pool)
         .await
-        .expect("insert warning");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn list_warnings(&self, user_id: UserId) -> Vec<Warning> {
-        sqlx::query_as::<_, WarningRow>(
+    async fn list_warnings(&self, user_id: UserId) -> StorageResult<Vec<Warning>> {
+        Ok(sqlx::query_as::<_, WarningRow>(
             "SELECT id, user_id, moderator_id, reason, created_at, acknowledged \
              FROM warnings WHERE user_id = ? ORDER BY created_at DESC",
         )
         .bind(user_id.as_uuid())
         .fetch_all(&self.pool)
         .await
-        .expect("query warnings")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(|row| {
             Warning::from_parts(
@@ -121,35 +126,39 @@ impl EnforcementRepository for MySqlEnforcementRepository {
                 row.acknowledged,
             )
         })
-        .collect()
+        .collect())
     }
 
-    async fn save_ignore(&self, user_id: UserId, ignored_id: UserId) {
+    async fn save_ignore(&self, user_id: UserId, ignored_id: UserId) -> StorageResult<()> {
         sqlx::query("INSERT IGNORE INTO ignores (user_id, ignored_id) VALUES (?, ?)")
             .bind(user_id.as_uuid())
             .bind(ignored_id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("insert ignore");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn delete_ignore(&self, user_id: UserId, ignored_id: UserId) {
+    async fn delete_ignore(&self, user_id: UserId, ignored_id: UserId) -> StorageResult<()> {
         sqlx::query("DELETE FROM ignores WHERE user_id = ? AND ignored_id = ?")
             .bind(user_id.as_uuid())
             .bind(ignored_id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete ignore");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn list_ignored(&self, user_id: UserId) -> Vec<UserId> {
-        sqlx::query_scalar::<_, uuid::Uuid>("SELECT ignored_id FROM ignores WHERE user_id = ?")
-            .bind(user_id.as_uuid())
-            .fetch_all(&self.pool)
-            .await
-            .expect("query ignores")
-            .into_iter()
-            .map(UserId::new)
-            .collect()
+    async fn list_ignored(&self, user_id: UserId) -> StorageResult<Vec<UserId>> {
+        Ok(
+            sqlx::query_scalar::<_, uuid::Uuid>("SELECT ignored_id FROM ignores WHERE user_id = ?")
+                .bind(user_id.as_uuid())
+                .fetch_all(&self.pool)
+                .await
+                .map_err(StorageError::new)?
+                .into_iter()
+                .map(UserId::new)
+                .collect(),
+        )
     }
 }

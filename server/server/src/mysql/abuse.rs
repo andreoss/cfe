@@ -1,4 +1,4 @@
-use app::AbuseRepository;
+use app::{AbuseRepository, StorageError, StorageResult};
 use domain::{
     Address, AddressBlock, AddressPost, BlockMode, ClientString, CommentId, Page, PostRef, Reason,
     TopicId, UserId,
@@ -58,7 +58,7 @@ fn slow_subject(user_id: UserId) -> String {
 
 #[async_trait::async_trait]
 impl AbuseRepository for MySqlAbuseRepository {
-    async fn find_address_block(&self, addr: &Address) -> Option<AddressBlock> {
+    async fn find_address_block(&self, addr: &Address) -> StorageResult<Option<AddressBlock>> {
         let row = sqlx::query_as::<_, BlockRow>(
             "SELECT moderator_id, reason, blocked_at, until, mode FROM address_blocks \
              WHERE addr = ?",
@@ -66,8 +66,8 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(addr.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query address block")?;
-        Some(
+        .map_err(StorageError::new)?;
+        Ok(row.map(|row| {
             AddressBlock::new(
                 addr.clone(),
                 UserId::new(row.moderator_id),
@@ -75,11 +75,11 @@ impl AbuseRepository for MySqlAbuseRepository {
                 row.blocked_at,
                 row.until,
             )
-            .with_mode(BlockMode::parse(&row.mode).unwrap_or_default()),
-        )
+            .with_mode(BlockMode::parse(&row.mode).unwrap_or_default())
+        }))
     }
 
-    async fn save_address_block(&self, addr: &Address, block: &AddressBlock) {
+    async fn save_address_block(&self, addr: &Address, block: &AddressBlock) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO address_blocks (addr, moderator_id, reason, blocked_at, until, mode) \
              VALUES (?, ?, ?, ?, ?, ?) \
@@ -95,25 +95,28 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(block.mode().as_str())
         .execute(&self.pool)
         .await
-        .expect("insert address block");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn delete_address_block(&self, addr: &Address) {
+    async fn delete_address_block(&self, addr: &Address) -> StorageResult<()> {
         sqlx::query("DELETE FROM address_blocks WHERE addr = ?")
             .bind(addr.as_str())
             .execute(&self.pool)
             .await
-            .expect("delete address block");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn list_address_blocks(&self) -> Vec<AddressBlock> {
+    async fn list_address_blocks(&self) -> StorageResult<Vec<AddressBlock>> {
         let rows = sqlx::query_as::<_, BlockListRow>(
             "SELECT addr, moderator_id, reason, blocked_at, until, mode FROM address_blocks",
         )
         .fetch_all(&self.pool)
         .await
-        .expect("query address blocks");
-        rows.into_iter()
+        .map_err(StorageError::new)?;
+        Ok(rows
+            .into_iter()
             .map(|row| {
                 AddressBlock::new(
                     Address::parse(&row.addr).expect("stored address is valid"),
@@ -124,10 +127,14 @@ impl AbuseRepository for MySqlAbuseRepository {
                 )
                 .with_mode(BlockMode::parse(&row.mode).unwrap_or_default())
             })
-            .collect()
+            .collect())
     }
 
-    async fn count_posts_by_address(&self, addr: &Address, since: OffsetDateTime) -> u64 {
+    async fn count_posts_by_address(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM post_events WHERE subject = ? AND created_at >= ?",
         )
@@ -135,11 +142,15 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(since)
         .fetch_one(&self.pool)
         .await
-        .expect("query rate count");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn count_posts_by_user(&self, user_id: UserId, since: OffsetDateTime) -> u64 {
+    async fn count_posts_by_user(
+        &self,
+        user_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM post_events WHERE subject = ? AND created_at >= ?",
         )
@@ -147,16 +158,16 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(since)
         .fetch_one(&self.pool)
         .await
-        .expect("query account rate count");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn last_post_by_user(&self, user_id: UserId) -> Option<OffsetDateTime> {
+    async fn last_post_by_user(&self, user_id: UserId) -> StorageResult<Option<OffsetDateTime>> {
         sqlx::query_scalar("SELECT MAX(created_at) FROM post_events WHERE subject = ?")
             .bind(slow_subject(user_id))
             .fetch_one(&self.pool)
             .await
-            .expect("query last post")
+            .map_err(StorageError::new)
     }
 
     async fn record_post(
@@ -166,11 +177,11 @@ impl AbuseRepository for MySqlAbuseRepository {
         client: Option<&ClientString>,
         target: Option<PostRef>,
         at: OffsetDateTime,
-    ) {
+    ) -> StorageResult<()> {
         let client = client.map(|c| c.as_str().to_owned());
         let topic_id = target.and_then(|t| t.topic_id()).map(|id| id.as_uuid());
         let comment_id = target.and_then(|t| t.comment_id()).map(|id| id.as_uuid());
-        let mut tx = self.pool.begin().await.expect("begin record post");
+        let mut tx = self.pool.begin().await.map_err(StorageError::new)?;
         sqlx::query(
             "INSERT INTO post_events \
              (subject, kind, user_id, client, topic_id, comment_id, created_at) \
@@ -185,7 +196,7 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(at)
         .execute(&mut *tx)
         .await
-        .expect("insert rate event");
+        .map_err(StorageError::new)?;
         sqlx::query(
             "INSERT INTO post_events \
              (subject, kind, user_id, client, topic_id, comment_id, created_at) \
@@ -200,11 +211,16 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(at)
         .execute(&mut *tx)
         .await
-        .expect("insert slow event");
-        tx.commit().await.expect("commit record post");
+        .map_err(StorageError::new)?;
+        tx.commit().await.map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn refs_from_address_since(&self, addr: &Address, since: OffsetDateTime) -> Vec<PostRef> {
+    async fn refs_from_address_since(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<Vec<PostRef>> {
         let rows = sqlx::query_as::<_, TargetRow>(
             "SELECT topic_id, comment_id FROM post_events \
              WHERE subject = ? AND created_at >= ? \
@@ -215,25 +231,32 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(since)
         .fetch_all(&self.pool)
         .await
-        .expect("query address refs");
-        rows.into_iter()
+        .map_err(StorageError::new)?;
+        Ok(rows
+            .into_iter()
             .filter_map(|row| {
                 PostRef::from_parts(
                     row.topic_id.map(TopicId::new),
                     row.comment_id.map(CommentId::new),
                 )
             })
-            .collect()
+            .collect())
     }
 
-    async fn record_sign_in_failure(&self, username: &str, addr: &Address, at: OffsetDateTime) {
+    async fn record_sign_in_failure(
+        &self,
+        username: &str,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()> {
         sqlx::query("INSERT INTO sign_in_failures (username, addr, created_at) VALUES (?, ?, ?)")
             .bind(username)
             .bind(addr.as_str())
             .bind(at)
             .execute(&self.pool)
             .await
-            .expect("insert sign in failure");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
     async fn count_sign_in_failures(
@@ -241,7 +264,7 @@ impl AbuseRepository for MySqlAbuseRepository {
         username: &str,
         addr: &Address,
         since: OffsetDateTime,
-    ) -> u64 {
+    ) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM sign_in_failures \
              WHERE username = ? AND addr = ? AND created_at >= ?",
@@ -251,19 +274,20 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(since)
         .fetch_one(&self.pool)
         .await
-        .expect("query sign in failures");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn clear_sign_in_failures(&self, username: &str) {
+    async fn clear_sign_in_failures(&self, username: &str) -> StorageResult<()> {
         sqlx::query("DELETE FROM sign_in_failures WHERE username = ?")
             .bind(username)
             .execute(&self.pool)
             .await
-            .expect("delete sign in failures");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> bool {
+    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> StorageResult<bool> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM known_addresses WHERE user_id = ? AND addr = ?",
         )
@@ -271,11 +295,16 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(addr.as_str())
         .fetch_one(&self.pool)
         .await
-        .expect("query known address");
-        count > 0
+        .map_err(StorageError::new)?;
+        Ok(count > 0)
     }
 
-    async fn remember_address(&self, user_id: UserId, addr: &Address, at: OffsetDateTime) {
+    async fn remember_address(
+        &self,
+        user_id: UserId,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO known_addresses (user_id, addr, first_seen) VALUES (?, ?, ?) \
              ON DUPLICATE KEY UPDATE first_seen = first_seen",
@@ -285,10 +314,15 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(at)
         .execute(&self.pool)
         .await
-        .expect("insert known address");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn posts_from_address(&self, addr: &Address, page: Page) -> Vec<AddressPost> {
+    async fn posts_from_address(
+        &self,
+        addr: &Address,
+        page: Page,
+    ) -> StorageResult<Vec<AddressPost>> {
         let rows = sqlx::query_as::<_, AddressPostRow>(
             "SELECT user_id, client, created_at FROM post_events \
              WHERE subject = ? AND user_id IS NOT NULL \
@@ -299,8 +333,9 @@ impl AbuseRepository for MySqlAbuseRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query address posts");
-        rows.into_iter()
+        .map_err(StorageError::new)?;
+        Ok(rows
+            .into_iter()
             .map(|row| {
                 AddressPost::new(
                     UserId::new(row.user_id),
@@ -309,17 +344,17 @@ impl AbuseRepository for MySqlAbuseRepository {
                     row.created_at,
                 )
             })
-            .collect()
+            .collect())
     }
 
-    async fn count_posts_from_address(&self, addr: &Address) -> u64 {
+    async fn count_posts_from_address(&self, addr: &Address) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM post_events WHERE subject = ? AND user_id IS NOT NULL",
         )
         .bind(rate_subject(addr))
         .fetch_one(&self.pool)
         .await
-        .expect("query address post count");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }

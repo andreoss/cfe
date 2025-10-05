@@ -1,5 +1,5 @@
 use crate::handlers::{AppState, ErrorResponse, storage_unavailable};
-use app::{StorageError, active_ban, current_user as resolve_current_user};
+use app::{EnforcementError, StorageError, active_ban, current_user as resolve_current_user};
 use axum::Json;
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::StatusCode;
@@ -40,8 +40,10 @@ async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<User>, Storag
     };
     let enforcement = state.backend.enforcement();
     match active_ban(&*enforcement, user.id(), now).await {
-        Some(_) => Ok(None),
-        None => Ok(Some(user)),
+        Ok(Some(_)) => Ok(None),
+        Ok(None) => Ok(Some(user)),
+        Err(EnforcementError::Storage(fault)) => Err(fault),
+        Err(_) => Err(StorageError::new("ban check")),
     }
 }
 

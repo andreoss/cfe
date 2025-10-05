@@ -1092,4 +1092,204 @@ mod away_tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
+
+    struct AwayEnforcement;
+
+    #[async_trait::async_trait]
+    impl app::EnforcementRepository for AwayEnforcement {
+        async fn save_ban(
+            &self,
+            _user_id: domain::UserId,
+            _ban: &domain::Ban,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_ban(
+            &self,
+            _user_id: domain::UserId,
+        ) -> app::StorageResult<Option<domain::Ban>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete_ban(&self, _user_id: domain::UserId) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn save_warning(&self, _warning: &domain::Warning) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_warnings(
+            &self,
+            _user_id: domain::UserId,
+        ) -> app::StorageResult<Vec<domain::Warning>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn save_ignore(
+            &self,
+            _user_id: domain::UserId,
+            _ignored_id: domain::UserId,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete_ignore(
+            &self,
+            _user_id: domain::UserId,
+            _ignored_id: domain::UserId,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_ignored(
+            &self,
+            _user_id: domain::UserId,
+        ) -> app::StorageResult<Vec<domain::UserId>> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwayEnforcementBackend {
+        inner: crate::sqlite::SqliteBackend,
+    }
+
+    impl crate::backend::Backend for AwayEnforcementBackend {
+        fn sections(&self) -> Arc<dyn SectionRepository + Send + Sync> {
+            self.inner.sections()
+        }
+
+        fn users(&self) -> Arc<dyn app::UserRepository + Send + Sync> {
+            self.inner.users()
+        }
+
+        fn sessions(&self) -> Arc<dyn app::SessionRepository + Send + Sync> {
+            self.inner.sessions()
+        }
+
+        fn topics(&self) -> Arc<dyn app::TopicRepository + Send + Sync> {
+            self.inner.topics()
+        }
+
+        fn groups(&self) -> Arc<dyn app::GroupRepository + Send + Sync> {
+            self.inner.groups()
+        }
+
+        fn comments(&self) -> Arc<dyn app::CommentRepository + Send + Sync> {
+            self.inner.comments()
+        }
+
+        fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
+            self.inner.notifications()
+        }
+
+        fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
+            self.inner.bookmarks()
+        }
+
+        fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
+            self.inner.reactions()
+        }
+
+        fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
+            self.inner.polls()
+        }
+
+        fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
+            self.inner.avatars()
+        }
+
+        fn enforcement(&self) -> Arc<dyn app::EnforcementRepository + Send + Sync> {
+            Arc::new(AwayEnforcement)
+        }
+
+        fn abuse(&self) -> Arc<dyn app::AbuseRepository + Send + Sync> {
+            self.inner.abuse()
+        }
+
+        fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
+            self.inner.reports()
+        }
+
+        fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
+            self.inner.watches()
+        }
+
+        fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
+            self.inner.remarks()
+        }
+
+        fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
+            self.inner.invitations()
+        }
+
+        fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
+            self.inner.versions()
+        }
+
+        fn tags(&self) -> Arc<dyn app::TagRepository + Send + Sync> {
+            self.inner.tags()
+        }
+
+        fn attachments(&self) -> Arc<dyn app::AttachmentRepository + Send + Sync> {
+            self.inner.attachments()
+        }
+
+        fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
+            self.inner.search()
+        }
+
+        fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
+            self.inner.activity()
+        }
+
+        fn mail_tokens(&self) -> Arc<dyn app::MailTokenRepository + Send + Sync> {
+            self.inner.mail_tokens()
+        }
+    }
+
+    async fn away_enforcement_state() -> AppState {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        AppState {
+            backend: Arc::new(AwayEnforcementBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        }
+    }
+
+    fn away_user() -> domain::User {
+        domain::User::register(
+            domain::UserId::new(uuid::Uuid::from_u128(1)),
+            domain::Username::parse("owner_01").unwrap(),
+            domain::Email::parse("owner@example.com").unwrap(),
+            "hash".to_owned(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_warning_list_that_cannot_be_read_answers_503() {
+        let state = away_enforcement_state().await;
+        let Err((status, _)) = my_warnings_handler(State(state), CurrentUser(away_user())).await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn an_ignore_list_that_cannot_be_read_answers_503() {
+        let state = away_enforcement_state().await;
+        let Err((status, _)) =
+            activity_handler(State(state), OptionalUser(Some(away_user()))).await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
 }

@@ -1,9 +1,9 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    count, limit_value, offset_value, opt_text, opt_time, opt_uuid, read_opt_time, read_opt_uuid,
-    read_time, read_uuid, time_to_value, uuid_value,
+    limit_value, offset_value, opt_text, opt_time, opt_uuid, read_opt_time, read_opt_uuid,
+    read_time, read_uuid, time_to_value, try_count, uuid_value,
 };
-use app::AbuseRepository;
+use app::{AbuseRepository, StorageError, StorageResult};
 use domain::{
     Address, AddressBlock, AddressPost, BlockMode, ClientString, CommentId, Page, PostRef, TopicId,
     UserId,
@@ -37,6 +37,27 @@ struct BlockRow {
     mode: String,
 }
 
+fn block_row(row: &rusqlite::Row) -> BlockRow {
+    BlockRow {
+        moderator_id: read_uuid(row, 0),
+        reason: row.get(1).expect("read reason"),
+        blocked_at: read_time(row, 2),
+        until: read_opt_time(row, 3),
+        mode: row.get(4).expect("read mode"),
+    }
+}
+
+fn to_block(addr: Address, row: BlockRow) -> AddressBlock {
+    AddressBlock::new(
+        addr,
+        UserId::new(row.moderator_id),
+        domain::Reason::parse(&row.reason).expect("stored reason is valid"),
+        row.blocked_at,
+        row.until,
+    )
+    .with_mode(BlockMode::parse(&row.mode).unwrap_or_default())
+}
+
 struct PostRow {
     user_id: uuid::Uuid,
     client: Option<String>,
@@ -48,137 +69,125 @@ struct TargetRow {
     comment_id: Option<uuid::Uuid>,
 }
 
+async fn load<T, F>(db: &Db, f: F) -> StorageResult<Vec<T>>
+where
+    T: Send + 'static,
+    F: FnOnce(&rusqlite::Connection) -> StorageResult<Vec<T>> + Send + 'static,
+{
+    db.try_call(f).await
+}
 #[async_trait::async_trait]
 impl AbuseRepository for SqliteAbuseRepository {
-    async fn find_address_block(&self, addr: &Address) -> Option<AddressBlock> {
+    async fn find_address_block(&self, addr: &Address) -> StorageResult<Option<AddressBlock>> {
         let subject = addr.as_str().to_owned();
-        let rows: Vec<BlockRow> = self
-            .db
-            .call(move |conn| {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT moderator_id, reason, blocked_at, until, mode \
-                         FROM address_blocks WHERE addr = ?",
-                    )
-                    .expect("prepare address block");
-                let mapped = stmt
-                    .query_map([Value::Text(subject)], |row| {
-                        Ok(BlockRow {
-                            moderator_id: read_uuid(row, 0),
-                            reason: row.get(1).expect("read reason"),
-                            blocked_at: read_time(row, 2),
-                            until: read_opt_time(row, 3),
-                            mode: row.get(4).expect("read mode"),
-                        })
-                    })
-                    .expect("query address block");
-                mapped.map(|r| r.expect("read block")).collect()
-            })
-            .await;
-        let row = rows.into_iter().next()?;
-        Some(
-            AddressBlock::new(
-                addr.clone(),
-                UserId::new(row.moderator_id),
-                domain::Reason::parse(&row.reason).expect("stored reason is valid"),
-                row.blocked_at,
-                row.until,
-            )
-            .with_mode(BlockMode::parse(&row.mode).unwrap_or_default()),
-        )
+        let rows: Vec<BlockRow> = load(&self.db, move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT moderator_id, reason, blocked_at, until, mode \
+                     FROM address_blocks WHERE addr = ?",
+                )
+                .map_err(StorageError::new)?;
+            let mapped = stmt
+                .query_map([Value::Text(subject)], |row| Ok(block_row(row)))
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
+        })
+        .await?;
+        Ok(rows
+            .into_iter()
+            .next()
+            .map(|row| to_block(addr.clone(), row)))
     }
 
-    async fn save_address_block(&self, addr: &Address, block: &AddressBlock) {
-        let params = vec![
-            Value::Text(addr.as_str().to_owned()),
-            uuid_value(block.moderator_id().as_uuid()),
-            Value::Text(block.reason().as_str().to_owned()),
-            time_to_value(block.blocked_at()),
-            opt_time(block.until()),
-            Value::Text(block.mode().as_str().to_owned()),
-        ];
+    async fn save_address_block(&self, addr: &Address, block: &AddressBlock) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO address_blocks (addr, moderator_id, reason, blocked_at, until, mode) \
                  VALUES (?, ?, ?, ?, ?, ?) \
                  ON CONFLICT (addr) DO UPDATE SET moderator_id = EXCLUDED.moderator_id, \
                  reason = EXCLUDED.reason, blocked_at = EXCLUDED.blocked_at, \
                  until = EXCLUDED.until, mode = EXCLUDED.mode",
-                params,
+                vec![
+                    Value::Text(addr.as_str().to_owned()),
+                    uuid_value(block.moderator_id().as_uuid()),
+                    Value::Text(block.reason().as_str().to_owned()),
+                    time_to_value(block.blocked_at()),
+                    opt_time(block.until()),
+                    Value::Text(block.mode().as_str().to_owned()),
+                ],
             )
-            .await;
-    }
-
-    async fn delete_address_block(&self, addr: &Address) {
-        self.db
-            .execute(
-                "DELETE FROM address_blocks WHERE addr = ?",
-                vec![Value::Text(addr.as_str().to_owned())],
-            )
-            .await;
-    }
-
-    async fn list_address_blocks(&self) -> Vec<AddressBlock> {
-        let rows: Vec<(String, BlockRow)> = self
-            .db
-            .call(|conn| {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT addr, moderator_id, reason, blocked_at, until, mode \
-                         FROM address_blocks",
-                    )
-                    .expect("prepare address blocks");
-                let mapped = stmt
-                    .query_map([], |row| {
-                        Ok((
-                            row.get::<_, String>(0).expect("read addr"),
-                            BlockRow {
-                                moderator_id: read_uuid(row, 1),
-                                reason: row.get(2).expect("read reason"),
-                                blocked_at: read_time(row, 3),
-                                until: read_opt_time(row, 4),
-                                mode: row.get(5).expect("read mode"),
-                            },
-                        ))
-                    })
-                    .expect("query address blocks");
-                mapped.map(|r| r.expect("read block")).collect()
-            })
-            .await;
-        rows.into_iter()
-            .map(|(addr, row)| {
-                AddressBlock::new(
-                    Address::parse(&addr).expect("stored address is valid"),
-                    UserId::new(row.moderator_id),
-                    domain::Reason::parse(&row.reason).expect("stored reason is valid"),
-                    row.blocked_at,
-                    row.until,
-                )
-                .with_mode(BlockMode::parse(&row.mode).unwrap_or_default())
-            })
-            .collect()
-    }
-
-    async fn count_posts_by_address(&self, addr: &Address, since: OffsetDateTime) -> u64 {
-        let subject = rate_subject(addr);
-        let params = [Value::Text(subject), time_to_value(since)];
-        self.db
-            .call(move |conn| {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT COUNT(*) FROM post_events WHERE subject = ? AND created_at >= ?",
-                    )
-                    .expect("prepare rate count");
-                let count: i64 = stmt
-                    .query_row(params, |row| row.get(0))
-                    .expect("query rate count");
-                count as u64
-            })
             .await
     }
 
-    async fn count_posts_by_user(&self, user_id: UserId, since: OffsetDateTime) -> u64 {
-        count(
+    async fn delete_address_block(&self, addr: &Address) -> StorageResult<()> {
+        self.db
+            .try_execute(
+                "DELETE FROM address_blocks WHERE addr = ?",
+                vec![Value::Text(addr.as_str().to_owned())],
+            )
+            .await
+    }
+
+    async fn list_address_blocks(&self) -> StorageResult<Vec<AddressBlock>> {
+        let rows: Vec<(String, BlockRow)> = load(&self.db, |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT addr, moderator_id, reason, blocked_at, until, mode \
+                     FROM address_blocks",
+                )
+                .map_err(StorageError::new)?;
+            let mapped = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0).expect("read addr"),
+                        BlockRow {
+                            moderator_id: read_uuid(row, 1),
+                            reason: row.get(2).expect("read reason"),
+                            blocked_at: read_time(row, 3),
+                            until: read_opt_time(row, 4),
+                            mode: row.get(5).expect("read mode"),
+                        },
+                    ))
+                })
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
+        })
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(addr, row)| {
+                to_block(Address::parse(&addr).expect("stored address is valid"), row)
+            })
+            .collect())
+    }
+
+    async fn count_posts_by_address(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        try_count(
+            &self.db,
+            "SELECT COUNT(*) FROM post_events WHERE subject = ? AND created_at >= ?",
+            vec![Value::Text(rate_subject(addr)), time_to_value(since)],
+        )
+        .await
+    }
+
+    async fn count_posts_by_user(
+        &self,
+        user_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM post_events WHERE subject = ? AND created_at >= ?",
             vec![Value::Text(slow_subject(user_id)), time_to_value(since)],
@@ -186,17 +195,15 @@ impl AbuseRepository for SqliteAbuseRepository {
         .await
     }
 
-    async fn last_post_by_user(&self, user_id: UserId) -> Option<OffsetDateTime> {
-        let subject = slow_subject(user_id);
+    async fn last_post_by_user(&self, user_id: UserId) -> StorageResult<Option<OffsetDateTime>> {
+        let subject = Value::Text(slow_subject(user_id));
         self.db
-            .call(move |conn| {
+            .try_call(move |conn| {
                 let mut stmt = conn
                     .prepare("SELECT MAX(created_at) FROM post_events WHERE subject = ?")
-                    .expect("prepare last post");
-                let at: Option<OffsetDateTime> = stmt
-                    .query_row([Value::Text(subject)], |row| Ok(read_opt_time(row, 0)))
-                    .expect("query last post");
-                at
+                    .map_err(StorageError::new)?;
+                stmt.query_row([subject], |row| Ok(read_opt_time(row, 0)))
+                    .map_err(StorageError::new)
             })
             .await
     }
@@ -208,12 +215,12 @@ impl AbuseRepository for SqliteAbuseRepository {
         client: Option<&ClientString>,
         target: Option<PostRef>,
         at: OffsetDateTime,
-    ) {
+    ) -> StorageResult<()> {
         let client = client.map(|c| c.as_str());
         let topic_id = target.and_then(|t| t.topic_id()).map(|id| id.as_uuid());
         let comment_id = target.and_then(|t| t.comment_id()).map(|id| id.as_uuid());
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO post_events \
                  (subject, kind, user_id, client, topic_id, comment_id, created_at) \
                  VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -227,9 +234,9 @@ impl AbuseRepository for SqliteAbuseRepository {
                     time_to_value(at),
                 ],
             )
-            .await;
+            .await?;
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO post_events \
                  (subject, kind, user_id, client, topic_id, comment_id, created_at) \
                  VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -243,46 +250,58 @@ impl AbuseRepository for SqliteAbuseRepository {
                     time_to_value(at),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn refs_from_address_since(&self, addr: &Address, since: OffsetDateTime) -> Vec<PostRef> {
+    async fn refs_from_address_since(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<Vec<PostRef>> {
         let params = [Value::Text(rate_subject(addr)), time_to_value(since)];
-        let rows: Vec<TargetRow> = self
-            .db
-            .call(move |conn| {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT topic_id, comment_id FROM post_events \
+        let rows: Vec<TargetRow> = load(&self.db, move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT topic_id, comment_id FROM post_events \
                          WHERE subject = ? AND created_at >= ? \
                          AND (topic_id IS NOT NULL OR comment_id IS NOT NULL) \
                          ORDER BY created_at DESC",
-                    )
-                    .expect("prepare address refs");
-                let mapped = stmt
-                    .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-                        Ok(TargetRow {
-                            topic_id: read_opt_uuid(row, 0),
-                            comment_id: read_opt_uuid(row, 1),
-                        })
+                )
+                .map_err(StorageError::new)?;
+            let mapped = stmt
+                .query_map(rusqlite::params_from_iter(params.iter()), |row| {
+                    Ok(TargetRow {
+                        topic_id: read_opt_uuid(row, 0),
+                        comment_id: read_opt_uuid(row, 1),
                     })
-                    .expect("query address refs");
-                mapped.map(|r| r.expect("read address ref")).collect()
-            })
-            .await;
-        rows.into_iter()
+                })
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
+        })
+        .await?;
+        Ok(rows
+            .into_iter()
             .filter_map(|row| {
                 PostRef::from_parts(
                     row.topic_id.map(TopicId::new),
                     row.comment_id.map(CommentId::new),
                 )
             })
-            .collect()
+            .collect())
     }
 
-    async fn record_sign_in_failure(&self, username: &str, addr: &Address, at: OffsetDateTime) {
+    async fn record_sign_in_failure(
+        &self,
+        username: &str,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO sign_in_failures (username, addr, created_at) VALUES (?, ?, ?)",
                 vec![
                     Value::Text(username.to_owned()),
@@ -290,7 +309,7 @@ impl AbuseRepository for SqliteAbuseRepository {
                     time_to_value(at),
                 ],
             )
-            .await;
+            .await
     }
 
     async fn count_sign_in_failures(
@@ -298,8 +317,8 @@ impl AbuseRepository for SqliteAbuseRepository {
         username: &str,
         addr: &Address,
         since: OffsetDateTime,
-    ) -> u64 {
-        count(
+    ) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM sign_in_failures \
              WHERE username = ? AND addr = ? AND created_at >= ?",
@@ -312,17 +331,17 @@ impl AbuseRepository for SqliteAbuseRepository {
         .await
     }
 
-    async fn clear_sign_in_failures(&self, username: &str) {
+    async fn clear_sign_in_failures(&self, username: &str) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "DELETE FROM sign_in_failures WHERE username = ?",
                 vec![Value::Text(username.to_owned())],
             )
-            .await;
+            .await
     }
 
-    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> bool {
-        count(
+    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> StorageResult<bool> {
+        Ok(try_count(
             &self.db,
             "SELECT COUNT(*) FROM known_addresses WHERE user_id = ? AND addr = ?",
             vec![
@@ -330,13 +349,18 @@ impl AbuseRepository for SqliteAbuseRepository {
                 Value::Text(addr.as_str().to_owned()),
             ],
         )
-        .await
-            > 0
+        .await?
+            > 0)
     }
 
-    async fn remember_address(&self, user_id: UserId, addr: &Address, at: OffsetDateTime) {
+    async fn remember_address(
+        &self,
+        user_id: UserId,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO known_addresses (user_id, addr, first_seen) VALUES (?, ?, ?) \
                  ON CONFLICT (user_id, addr) DO NOTHING",
                 vec![
@@ -345,38 +369,45 @@ impl AbuseRepository for SqliteAbuseRepository {
                     time_to_value(at),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn posts_from_address(&self, addr: &Address, page: Page) -> Vec<AddressPost> {
+    async fn posts_from_address(
+        &self,
+        addr: &Address,
+        page: Page,
+    ) -> StorageResult<Vec<AddressPost>> {
         let params = [
             Value::Text(rate_subject(addr)),
             limit_value(page),
             offset_value(page),
         ];
-        let rows: Vec<PostRow> = self
-            .db
-            .call(move |conn| {
-                let mut stmt = conn
-                    .prepare(
-                        "SELECT user_id, client, created_at FROM post_events \
+        let rows: Vec<PostRow> = load(&self.db, move |conn| {
+            let mut stmt = conn
+                .prepare(
+                    "SELECT user_id, client, created_at FROM post_events \
                          WHERE subject = ? AND user_id IS NOT NULL \
                          ORDER BY created_at DESC LIMIT ? OFFSET ?",
-                    )
-                    .expect("prepare address posts");
-                let mapped = stmt
-                    .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-                        Ok(PostRow {
-                            user_id: read_uuid(row, 0),
-                            client: row.get(1).expect("read client"),
-                            created_at: read_time(row, 2),
-                        })
+                )
+                .map_err(StorageError::new)?;
+            let mapped = stmt
+                .query_map(rusqlite::params_from_iter(params.iter()), |row| {
+                    Ok(PostRow {
+                        user_id: read_uuid(row, 0),
+                        client: row.get(1).expect("read client"),
+                        created_at: read_time(row, 2),
                     })
-                    .expect("query address posts");
-                mapped.map(|r| r.expect("read address post")).collect()
-            })
-            .await;
-        rows.into_iter()
+                })
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
+        })
+        .await?;
+        Ok(rows
+            .into_iter()
             .map(|row| {
                 AddressPost::new(
                     UserId::new(row.user_id),
@@ -385,11 +416,11 @@ impl AbuseRepository for SqliteAbuseRepository {
                     row.created_at,
                 )
             })
-            .collect()
+            .collect())
     }
 
-    async fn count_posts_from_address(&self, addr: &Address) -> u64 {
-        count(
+    async fn count_posts_from_address(&self, addr: &Address) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM post_events WHERE subject = ? AND user_id IS NOT NULL",
             vec![Value::Text(rate_subject(addr))],
@@ -430,13 +461,21 @@ mod tests {
         let repo = repository().await;
         let addr = Address::parse("203.0.113.10").unwrap();
         repo.save_address_block(&addr, &block(BlockMode::Challenge))
-            .await;
+            .await
+            .unwrap();
         assert_eq!(
-            repo.find_address_block(&addr).await.map(|b| b.mode()),
+            repo.find_address_block(&addr)
+                .await
+                .unwrap()
+                .map(|b| b.mode()),
             Some(BlockMode::Challenge)
         );
         assert_eq!(
-            repo.list_address_blocks().await.first().map(|b| b.mode()),
+            repo.list_address_blocks()
+                .await
+                .unwrap()
+                .first()
+                .map(|b| b.mode()),
             Some(BlockMode::Challenge)
         );
     }
@@ -447,19 +486,44 @@ mod tests {
         let addr = Address::parse("203.0.113.10").unwrap();
         let other = Address::parse("198.51.100.4").unwrap();
         let now = OffsetDateTime::UNIX_EPOCH;
-        repo.record_sign_in_failure("owner_01", &addr, now).await;
-        repo.record_sign_in_failure("owner_01", &addr, now).await;
-        repo.record_sign_in_failure("owner_01", &other, now).await;
-        repo.record_sign_in_failure("quiet_01", &addr, now).await;
-        assert_eq!(repo.count_sign_in_failures("owner_01", &addr, now).await, 2);
+        repo.record_sign_in_failure("owner_01", &addr, now)
+            .await
+            .unwrap();
+        repo.record_sign_in_failure("owner_01", &addr, now)
+            .await
+            .unwrap();
+        repo.record_sign_in_failure("owner_01", &other, now)
+            .await
+            .unwrap();
+        repo.record_sign_in_failure("quiet_01", &addr, now)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.count_sign_in_failures("owner_01", &addr, now)
+                .await
+                .unwrap(),
+            2
+        );
         let later = now + time::Duration::seconds(1);
         assert_eq!(
-            repo.count_sign_in_failures("owner_01", &addr, later).await,
+            repo.count_sign_in_failures("owner_01", &addr, later)
+                .await
+                .unwrap(),
             0
         );
-        repo.clear_sign_in_failures("owner_01").await;
-        assert_eq!(repo.count_sign_in_failures("owner_01", &addr, now).await, 0);
-        assert_eq!(repo.count_sign_in_failures("quiet_01", &addr, now).await, 1);
+        repo.clear_sign_in_failures("owner_01").await.unwrap();
+        assert_eq!(
+            repo.count_sign_in_failures("owner_01", &addr, now)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            repo.count_sign_in_failures("quiet_01", &addr, now)
+                .await
+                .unwrap(),
+            1
+        );
     }
 
     #[tokio::test]
@@ -468,13 +532,15 @@ mod tests {
         let addr = Address::parse("203.0.113.10").unwrap();
         let owner = UserId::new(uuid::Uuid::from_u128(1));
         let other = UserId::new(uuid::Uuid::from_u128(2));
-        assert!(!repo.has_seen_address(owner, &addr).await);
+        assert!(!repo.has_seen_address(owner, &addr).await.unwrap());
         repo.remember_address(owner, &addr, OffsetDateTime::UNIX_EPOCH)
-            .await;
+            .await
+            .unwrap();
         repo.remember_address(owner, &addr, OffsetDateTime::UNIX_EPOCH)
-            .await;
-        assert!(repo.has_seen_address(owner, &addr).await);
-        assert!(!repo.has_seen_address(other, &addr).await);
+            .await
+            .unwrap();
+        assert!(repo.has_seen_address(owner, &addr).await.unwrap());
+        assert!(!repo.has_seen_address(other, &addr).await.unwrap());
     }
 
     #[tokio::test]
@@ -482,12 +548,17 @@ mod tests {
         let repo = repository().await;
         let addr = Address::parse("203.0.113.10").unwrap();
         repo.save_address_block(&addr, &block(BlockMode::Refuse))
-            .await;
+            .await
+            .unwrap();
         repo.save_address_block(&addr, &block(BlockMode::Allow))
-            .await;
-        assert_eq!(repo.list_address_blocks().await.len(), 1);
+            .await
+            .unwrap();
+        assert_eq!(repo.list_address_blocks().await.unwrap().len(), 1);
         assert_eq!(
-            repo.find_address_block(&addr).await.map(|b| b.mode()),
+            repo.find_address_block(&addr)
+                .await
+                .unwrap()
+                .map(|b| b.mode()),
             Some(BlockMode::Allow)
         );
     }

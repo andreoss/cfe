@@ -99,25 +99,33 @@ pub trait ActivityRepository {
 
 #[async_trait::async_trait]
 pub trait EnforcementRepository {
-    async fn save_ban(&self, user_id: UserId, ban: &Ban);
-    async fn find_ban(&self, user_id: UserId) -> Option<Ban>;
-    async fn delete_ban(&self, user_id: UserId);
-    async fn save_warning(&self, warning: &Warning);
-    async fn list_warnings(&self, user_id: UserId) -> Vec<Warning>;
-    async fn save_ignore(&self, user_id: UserId, ignored_id: UserId);
-    async fn delete_ignore(&self, user_id: UserId, ignored_id: UserId);
-    async fn list_ignored(&self, user_id: UserId) -> Vec<UserId>;
+    async fn save_ban(&self, user_id: UserId, ban: &Ban) -> StorageResult<()>;
+    async fn find_ban(&self, user_id: UserId) -> StorageResult<Option<Ban>>;
+    async fn delete_ban(&self, user_id: UserId) -> StorageResult<()>;
+    async fn save_warning(&self, warning: &Warning) -> StorageResult<()>;
+    async fn list_warnings(&self, user_id: UserId) -> StorageResult<Vec<Warning>>;
+    async fn save_ignore(&self, user_id: UserId, ignored_id: UserId) -> StorageResult<()>;
+    async fn delete_ignore(&self, user_id: UserId, ignored_id: UserId) -> StorageResult<()>;
+    async fn list_ignored(&self, user_id: UserId) -> StorageResult<Vec<UserId>>;
 }
 
 #[async_trait::async_trait]
 pub trait AbuseRepository {
-    async fn find_address_block(&self, addr: &Address) -> Option<AddressBlock>;
-    async fn save_address_block(&self, addr: &Address, block: &AddressBlock);
-    async fn delete_address_block(&self, addr: &Address);
-    async fn list_address_blocks(&self) -> Vec<AddressBlock>;
-    async fn count_posts_by_address(&self, addr: &Address, since: OffsetDateTime) -> u64;
-    async fn count_posts_by_user(&self, user_id: UserId, since: OffsetDateTime) -> u64;
-    async fn last_post_by_user(&self, user_id: UserId) -> Option<OffsetDateTime>;
+    async fn find_address_block(&self, addr: &Address) -> StorageResult<Option<AddressBlock>>;
+    async fn save_address_block(&self, addr: &Address, block: &AddressBlock) -> StorageResult<()>;
+    async fn delete_address_block(&self, addr: &Address) -> StorageResult<()>;
+    async fn list_address_blocks(&self) -> StorageResult<Vec<AddressBlock>>;
+    async fn count_posts_by_address(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64>;
+    async fn count_posts_by_user(
+        &self,
+        user_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64>;
+    async fn last_post_by_user(&self, user_id: UserId) -> StorageResult<Option<OffsetDateTime>>;
     async fn record_post(
         &self,
         user_id: UserId,
@@ -125,20 +133,38 @@ pub trait AbuseRepository {
         client: Option<&ClientString>,
         target: Option<PostRef>,
         at: OffsetDateTime,
-    );
-    async fn refs_from_address_since(&self, addr: &Address, since: OffsetDateTime) -> Vec<PostRef>;
-    async fn record_sign_in_failure(&self, username: &str, addr: &Address, at: OffsetDateTime);
+    ) -> StorageResult<()>;
+    async fn refs_from_address_since(
+        &self,
+        addr: &Address,
+        since: OffsetDateTime,
+    ) -> StorageResult<Vec<PostRef>>;
+    async fn record_sign_in_failure(
+        &self,
+        username: &str,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()>;
     async fn count_sign_in_failures(
         &self,
         username: &str,
         addr: &Address,
         since: OffsetDateTime,
-    ) -> u64;
-    async fn clear_sign_in_failures(&self, username: &str);
-    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> bool;
-    async fn remember_address(&self, user_id: UserId, addr: &Address, at: OffsetDateTime);
-    async fn posts_from_address(&self, addr: &Address, page: Page) -> Vec<AddressPost>;
-    async fn count_posts_from_address(&self, addr: &Address) -> u64;
+    ) -> StorageResult<u64>;
+    async fn clear_sign_in_failures(&self, username: &str) -> StorageResult<()>;
+    async fn has_seen_address(&self, user_id: UserId, addr: &Address) -> StorageResult<bool>;
+    async fn remember_address(
+        &self,
+        user_id: UserId,
+        addr: &Address,
+        at: OffsetDateTime,
+    ) -> StorageResult<()>;
+    async fn posts_from_address(
+        &self,
+        addr: &Address,
+        page: Page,
+    ) -> StorageResult<Vec<AddressPost>>;
+    async fn count_posts_from_address(&self, addr: &Address) -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]

@@ -1,4 +1,6 @@
-use crate::ports::{AbuseRepository, Mailer, Message, SessionRepository, StorageResult};
+use crate::ports::{
+    AbuseRepository, Mailer, Message, SessionRepository, StorageError, StorageResult,
+};
 use domain::{Address, User, Username};
 use time::{Duration, OffsetDateTime};
 
@@ -23,6 +25,12 @@ impl Default for SignInLimits {
 #[derive(Debug, PartialEq, Eq)]
 pub struct TooManyAttempts;
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignInAttemptsError {
+    Storage(StorageError),
+    TooMany(TooManyAttempts),
+}
+
 pub async fn end_every_session(
     sessions: &(impl SessionRepository + ?Sized),
     user: &User,
@@ -36,13 +44,14 @@ pub async fn enforce_sign_in_attempts(
     addr: &Address,
     now: OffsetDateTime,
     limits: SignInLimits,
-) -> Result<(), TooManyAttempts> {
+) -> Result<(), SignInAttemptsError> {
     let since = now - limits.attempt_window;
     let seen = abuse
         .count_sign_in_failures(username.as_str(), addr, since)
-        .await;
+        .await
+        .map_err(SignInAttemptsError::Storage)?;
     if seen >= limits.attempt_max {
-        return Err(TooManyAttempts);
+        return Err(SignInAttemptsError::TooMany(TooManyAttempts));
     }
     Ok(())
 }
@@ -52,14 +61,17 @@ pub async fn record_sign_in_failure(
     username: &Username,
     addr: &Address,
     now: OffsetDateTime,
-) {
+) -> StorageResult<()> {
     abuse
         .record_sign_in_failure(username.as_str(), addr, now)
-        .await;
+        .await
 }
 
-pub async fn clear_sign_in_failures(abuse: &(impl AbuseRepository + ?Sized), username: &Username) {
-    abuse.clear_sign_in_failures(username.as_str()).await;
+pub async fn clear_sign_in_failures(
+    abuse: &(impl AbuseRepository + ?Sized),
+    username: &Username,
+) -> StorageResult<()> {
+    abuse.clear_sign_in_failures(username.as_str()).await
 }
 
 pub async fn notice_of_new_network(
@@ -68,11 +80,11 @@ pub async fn notice_of_new_network(
     user: &User,
     addr: &Address,
     now: OffsetDateTime,
-) -> bool {
-    if abuse.has_seen_address(user.id(), addr).await {
-        return false;
+) -> Result<bool, StorageError> {
+    if abuse.has_seen_address(user.id(), addr).await? {
+        return Ok(false);
     }
-    abuse.remember_address(user.id(), addr, now).await;
+    abuse.remember_address(user.id(), addr, now).await?;
     mailer
         .send(&Message {
             to: user.email().as_str().to_owned(),
@@ -80,13 +92,13 @@ pub async fn notice_of_new_network(
             body: format!("Your account was used from {}.", addr.as_str()),
         })
         .await;
-    true
+    Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeAbuseRepo, FakeMailer, FakeSessionRepo};
+    use crate::test_support::{FakeAbuseRepo, FakeMailer, FakeSessionRepo, FaultAbuseRepo};
     use domain::{Email, Session, SessionId, SessionToken, UserId};
 
     fn user(id: u128, name: &str) -> User {
@@ -148,11 +160,13 @@ mod tests {
         let name = Username::parse("owner_01").unwrap();
         let now = OffsetDateTime::UNIX_EPOCH;
         for _ in 0..SIGN_IN_ATTEMPT_MAX {
-            record_sign_in_failure(&abuse, &name, &addr(), now).await;
+            record_sign_in_failure(&abuse, &name, &addr(), now)
+                .await
+                .unwrap();
         }
         assert_eq!(
             enforce_sign_in_attempts(&abuse, &name, &addr(), now, SignInLimits::default()).await,
-            Err(TooManyAttempts)
+            Err(SignInAttemptsError::TooMany(TooManyAttempts))
         );
     }
 
@@ -162,7 +176,9 @@ mod tests {
         let name = Username::parse("owner_01").unwrap();
         let now = OffsetDateTime::UNIX_EPOCH;
         for _ in 0..SIGN_IN_ATTEMPT_MAX {
-            record_sign_in_failure(&abuse, &name, &addr(), now).await;
+            record_sign_in_failure(&abuse, &name, &addr(), now)
+                .await
+                .unwrap();
         }
         let later = now + SIGN_IN_ATTEMPT_WINDOW + Duration::seconds(1);
         assert_eq!(
@@ -177,9 +193,11 @@ mod tests {
         let name = Username::parse("owner_01").unwrap();
         let now = OffsetDateTime::UNIX_EPOCH;
         for _ in 0..SIGN_IN_ATTEMPT_MAX {
-            record_sign_in_failure(&abuse, &name, &addr(), now).await;
+            record_sign_in_failure(&abuse, &name, &addr(), now)
+                .await
+                .unwrap();
         }
-        clear_sign_in_failures(&abuse, &name).await;
+        clear_sign_in_failures(&abuse, &name).await.unwrap();
         assert_eq!(
             enforce_sign_in_attempts(&abuse, &name, &addr(), now, SignInLimits::default()).await,
             Ok(())
@@ -192,7 +210,9 @@ mod tests {
         let now = OffsetDateTime::UNIX_EPOCH;
         let noisy = Username::parse("noisy_01").unwrap();
         for _ in 0..SIGN_IN_ATTEMPT_MAX {
-            record_sign_in_failure(&abuse, &noisy, &addr(), now).await;
+            record_sign_in_failure(&abuse, &noisy, &addr(), now)
+                .await
+                .unwrap();
         }
         let quiet = Username::parse("quiet_01").unwrap();
         assert_eq!(
@@ -208,7 +228,8 @@ mod tests {
         let owner = user(2, "owner_02");
         let noticed =
             notice_of_new_network(&abuse, &mailer, &owner, &addr(), OffsetDateTime::UNIX_EPOCH)
-                .await;
+                .await
+                .unwrap();
         assert!(noticed);
         let sent = mailer.sent();
         assert_eq!(sent.len(), 1);
@@ -222,8 +243,12 @@ mod tests {
         let mailer = FakeMailer::new();
         let owner = user(3, "owner_03");
         let now = OffsetDateTime::UNIX_EPOCH;
-        notice_of_new_network(&abuse, &mailer, &owner, &addr(), now).await;
-        let again = notice_of_new_network(&abuse, &mailer, &owner, &addr(), now).await;
+        notice_of_new_network(&abuse, &mailer, &owner, &addr(), now)
+            .await
+            .unwrap();
+        let again = notice_of_new_network(&abuse, &mailer, &owner, &addr(), now)
+            .await
+            .unwrap();
         assert!(!again);
         assert_eq!(mailer.sent().len(), 1);
     }
@@ -234,8 +259,12 @@ mod tests {
         let mailer = FakeMailer::new();
         let owner = user(4, "owner_04");
         let now = OffsetDateTime::UNIX_EPOCH;
-        notice_of_new_network(&abuse, &mailer, &owner, &addr(), now).await;
-        let second = notice_of_new_network(&abuse, &mailer, &owner, &other_addr(), now).await;
+        notice_of_new_network(&abuse, &mailer, &owner, &addr(), now)
+            .await
+            .unwrap();
+        let second = notice_of_new_network(&abuse, &mailer, &owner, &other_addr(), now)
+            .await
+            .unwrap();
         assert!(second);
         assert_eq!(mailer.sent().len(), 2);
     }
@@ -245,9 +274,60 @@ mod tests {
         let abuse = FakeAbuseRepo::new();
         let mailer = FakeMailer::new();
         let now = OffsetDateTime::UNIX_EPOCH;
-        notice_of_new_network(&abuse, &mailer, &user(5, "owner_05"), &addr(), now).await;
-        let other =
-            notice_of_new_network(&abuse, &mailer, &user(6, "owner_06"), &addr(), now).await;
+        notice_of_new_network(&abuse, &mailer, &user(5, "owner_05"), &addr(), now)
+            .await
+            .unwrap();
+        let other = notice_of_new_network(&abuse, &mailer, &user(6, "owner_06"), &addr(), now)
+            .await
+            .unwrap();
         assert!(other);
+    }
+
+    #[tokio::test]
+    async fn an_attempt_count_that_cannot_be_read_is_a_storage_fault() {
+        let result = enforce_sign_in_attempts(
+            &FaultAbuseRepo,
+            &Username::parse("owner_01").unwrap(),
+            &addr(),
+            OffsetDateTime::UNIX_EPOCH,
+            SignInLimits::default(),
+        )
+        .await;
+        assert_eq!(
+            result,
+            Err(SignInAttemptsError::Storage(StorageError::new("away")))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failure_that_cannot_be_recorded_is_a_storage_fault() {
+        let result = record_sign_in_failure(
+            &FaultAbuseRepo,
+            &Username::parse("owner_01").unwrap(),
+            &addr(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert_eq!(result, Err(StorageError::new("away")));
+    }
+
+    #[tokio::test]
+    async fn failures_that_cannot_be_cleared_are_a_storage_fault() {
+        let result =
+            clear_sign_in_failures(&FaultAbuseRepo, &Username::parse("owner_01").unwrap()).await;
+        assert_eq!(result, Err(StorageError::new("away")));
+    }
+
+    #[tokio::test]
+    async fn a_network_that_cannot_be_read_is_a_storage_fault() {
+        let result = notice_of_new_network(
+            &FaultAbuseRepo,
+            &FakeMailer::new(),
+            &user(7, "owner_07"),
+            &addr(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert_eq!(result, Err(StorageError::new("away")));
     }
 }

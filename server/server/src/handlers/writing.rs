@@ -14,7 +14,9 @@ pub async fn list_comments_handler(
     let ignored = match &viewer {
         Some(user) => {
             let enforcement = state.backend.enforcement();
-            ignored_by(&*enforcement, user.id()).await
+            ignored_by(&*enforcement, user.id())
+                .await
+                .map_err(enforcement_error)?
         }
         None => Vec::new(),
     };
@@ -147,7 +149,8 @@ pub async fn post_comment_handler(
             Some(domain::PostRef::Comment(comment.id())),
             now,
         )
-        .await;
+        .await
+        .map_err(abuse_error)?;
     }
     Ok(Json(comment_response(&state, &comment).await?))
 }

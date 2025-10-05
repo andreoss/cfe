@@ -72,7 +72,10 @@ pub async fn enforce_posting(
     rules: ChallengeRules,
 ) -> Result<(), AbuseError> {
     let mut challenged = rules.below_floor && user.score().value() < limits.slow_mode_score_floor;
-    if let Some(block) = abuse.find_address_block(addr).await
+    if let Some(block) = abuse
+        .find_address_block(addr)
+        .await
+        .map_err(AbuseError::Storage)?
         && block.is_active_at(now)
     {
         match block.mode() {
@@ -87,17 +90,30 @@ pub async fn enforce_posting(
     }
     if !moderator
         && user.score().value() < limits.slow_mode_score_floor
-        && let Some(last) = abuse.last_post_by_user(user.id()).await
+        && let Some(last) = abuse
+            .last_post_by_user(user.id())
+            .await
+            .map_err(AbuseError::Storage)?
         && last > now - limits.slow_mode_interval
     {
         return Err(AbuseError::SlowMode);
     }
     if !moderator {
         let since = now - limits.rate_limit_window;
-        if abuse.count_posts_by_user(user.id(), since).await >= limits.account_rate_limit_max {
+        if abuse
+            .count_posts_by_user(user.id(), since)
+            .await
+            .map_err(AbuseError::Storage)?
+            >= limits.account_rate_limit_max
+        {
             return Err(AbuseError::RateLimited);
         }
-        if abuse.count_posts_by_address(addr, since).await >= limits.rate_limit_max {
+        if abuse
+            .count_posts_by_address(addr, since)
+            .await
+            .map_err(AbuseError::Storage)?
+            >= limits.rate_limit_max
+        {
             return Err(AbuseError::RateLimited);
         }
     }
@@ -111,8 +127,11 @@ pub async fn record_post(
     client: Option<&ClientString>,
     target: Option<PostRef>,
     at: OffsetDateTime,
-) {
-    abuse.record_post(user_id, addr, client, target, at).await;
+) -> Result<(), AbuseError> {
+    abuse
+        .record_post(user_id, addr, client, target, at)
+        .await
+        .map_err(AbuseError::Storage)
 }
 
 pub async fn remove_posts_from_address(
@@ -130,7 +149,11 @@ pub async fn remove_posts_from_address(
     }
     let deletion = Deletion::new(moderator.id(), reason, domain::Penalty::default(), now);
     let mut removed = 0;
-    for reference in abuse.refs_from_address_since(addr, since).await {
+    for reference in abuse
+        .refs_from_address_since(addr, since)
+        .await
+        .map_err(AbuseError::Storage)?
+    {
         match reference {
             PostRef::Topic(id) => {
                 if let Some(topic) = topics.find_by_id(id).await.map_err(AbuseError::Storage)? {
@@ -175,7 +198,10 @@ pub async fn block_address(
     }
     let block =
         AddressBlock::new(addr.clone(), moderator.id(), reason, blocked_at, until).with_mode(mode);
-    abuse.save_address_block(&addr, &block).await;
+    abuse
+        .save_address_block(&addr, &block)
+        .await
+        .map_err(AbuseError::Storage)?;
     Ok(block)
 }
 
@@ -187,29 +213,39 @@ pub async fn lift_address_block(
     if !moderator.role().is_moderator() {
         return Err(AbuseError::NotAuthorized);
     }
-    abuse.delete_address_block(addr).await;
+    abuse
+        .delete_address_block(addr)
+        .await
+        .map_err(AbuseError::Storage)?;
     Ok(())
 }
 
-pub async fn list_address_blocks(abuse: &(impl AbuseRepository + ?Sized)) -> Vec<AddressBlock> {
-    abuse.list_address_blocks().await
+pub async fn list_address_blocks(
+    abuse: &(impl AbuseRepository + ?Sized),
+) -> Result<Vec<AddressBlock>, AbuseError> {
+    abuse
+        .list_address_blocks()
+        .await
+        .map_err(AbuseError::Storage)
 }
 
 pub async fn is_address_blocked(
     abuse: &(impl AbuseRepository + ?Sized),
     addr: &Address,
     now: OffsetDateTime,
-) -> bool {
-    match abuse.find_address_block(addr).await {
-        Some(block) => block.is_active_at(now),
-        None => false,
-    }
+) -> Result<bool, AbuseError> {
+    Ok(abuse
+        .find_address_block(addr)
+        .await
+        .map_err(AbuseError::Storage)?
+        .map(|block| block.is_active_at(now))
+        .unwrap_or(false))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeAbuseRepo, FakeChallenge};
+    use crate::test_support::{FakeAbuseRepo, FakeChallenge, FaultAbuseRepo};
     use domain::{Email, Score, Username};
 
     fn plain_user(id: uuid::Uuid) -> User {
@@ -227,6 +263,10 @@ mod tests {
 
     fn addr() -> Address {
         Address::parse("203.0.113.10").unwrap()
+    }
+
+    fn moderator() -> User {
+        plain_user(uuid::Uuid::max()).promoted_to_moderator()
     }
 
     #[tokio::test]
@@ -456,11 +496,11 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(block.addr().as_str(), "203.0.113.10");
-        assert!(is_address_blocked(&abuse, &addr(), now).await);
+        assert!(is_address_blocked(&abuse, &addr(), now).await.unwrap());
         lift_address_block(&abuse, &moderator, &addr())
             .await
             .unwrap();
-        assert!(!is_address_blocked(&abuse, &addr(), now).await);
+        assert!(!is_address_blocked(&abuse, &addr(), now).await.unwrap());
     }
 
     #[tokio::test]
@@ -492,7 +532,9 @@ mod tests {
         let now = OffsetDateTime::UNIX_EPOCH;
         let user = established_user(uuid::Uuid::nil());
         for _ in 0..ACCOUNT_RATE_LIMIT_MAX {
-            record_post(&abuse, user.id(), &addr(), None, None, now).await;
+            record_post(&abuse, user.id(), &addr(), None, None, now)
+                .await
+                .unwrap();
         }
         assert_eq!(
             enforce_posting(
@@ -517,7 +559,9 @@ mod tests {
         let noisy = established_user(uuid::Uuid::from_u128(1));
         let quiet = established_user(uuid::Uuid::from_u128(2));
         for _ in 0..ACCOUNT_RATE_LIMIT_MAX {
-            record_post(&abuse, noisy.id(), &addr(), None, None, now).await;
+            record_post(&abuse, noisy.id(), &addr(), None, None, now)
+                .await
+                .unwrap();
         }
         assert_eq!(
             enforce_posting(
@@ -582,14 +626,17 @@ mod tests {
         let now = OffsetDateTime::UNIX_EPOCH;
         let user = established_user(uuid::Uuid::nil());
         let client = ClientString::parse("agent/1.0").unwrap();
-        record_post(&abuse, user.id(), &addr(), Some(&client), None, now).await;
+        record_post(&abuse, user.id(), &addr(), Some(&client), None, now)
+            .await
+            .unwrap();
         let found = abuse
             .posts_from_address(&addr(), domain::Page::first())
-            .await;
+            .await
+            .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].user_id(), user.id());
         assert_eq!(found[0].client().map(|c| c.as_str()), Some("agent/1.0"));
-        assert_eq!(abuse.count_posts_from_address(&addr()).await, 1);
+        assert_eq!(abuse.count_posts_from_address(&addr()).await.unwrap(), 1);
     }
 
     #[tokio::test]
@@ -629,7 +676,9 @@ mod tests {
             Some(PostRef::Topic(topic.id())),
             now,
         )
-        .await;
+        .await
+        .unwrap();
+
         record_post(
             &abuse,
             author.id(),
@@ -638,7 +687,8 @@ mod tests {
             Some(PostRef::Comment(comment.id())),
             now,
         )
-        .await;
+        .await
+        .unwrap();
 
         let moderator = plain_user(uuid::Uuid::max()).promoted_to_moderator();
         let removed = remove_posts_from_address(
@@ -699,7 +749,9 @@ mod tests {
             Some(PostRef::Topic(topic.id())),
             now,
         )
-        .await;
+        .await
+        .unwrap();
+
         let moderator = plain_user(uuid::Uuid::max()).promoted_to_moderator();
         let reason = Reason::parse("a flood").unwrap();
         let first = remove_posts_from_address(
@@ -757,7 +809,9 @@ mod tests {
             Some(PostRef::Topic(old.id())),
             now - Duration::days(2),
         )
-        .await;
+        .await
+        .unwrap();
+
         let moderator = plain_user(uuid::Uuid::max()).promoted_to_moderator();
         let removed = remove_posts_from_address(
             &abuse,
@@ -1020,7 +1074,10 @@ mod tests {
         let abuse = FakeAbuseRepo::new();
         let user = established_user(uuid::Uuid::nil());
         let now = OffsetDateTime::UNIX_EPOCH;
-        record_post(&abuse, user.id(), &addr(), None, None, now).await;
+        record_post(&abuse, user.id(), &addr(), None, None, now)
+            .await
+            .unwrap();
+
         assert_eq!(
             enforce_posting(
                 &abuse,
@@ -1035,6 +1092,87 @@ mod tests {
             .await,
             Ok(())
         );
-        assert_eq!(abuse.count_posts_by_address(&addr(), now).await, 1);
+        assert_eq!(abuse.count_posts_by_address(&addr(), now).await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_post_check_that_cannot_be_run_is_a_storage_fault() {
+        let result = enforce_posting(
+            &FaultAbuseRepo,
+            &FakeChallenge::accepting(),
+            &established_user(uuid::Uuid::nil()),
+            &addr(),
+            None,
+            OffsetDateTime::UNIX_EPOCH,
+            Limits::default(),
+            ChallengeRules::default(),
+        )
+        .await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn a_post_that_cannot_be_recorded_is_a_storage_fault() {
+        let result = record_post(
+            &FaultAbuseRepo,
+            UserId::new(uuid::Uuid::nil()),
+            &addr(),
+            None,
+            None,
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn a_removal_scan_that_cannot_be_run_is_a_storage_fault() {
+        let moderator = moderator();
+        let result = remove_posts_from_address(
+            &FaultAbuseRepo,
+            &crate::test_support::FakeTopicRepo::new(),
+            &crate::test_support::FakeCommentRepo::new(),
+            &moderator,
+            &addr(),
+            OffsetDateTime::UNIX_EPOCH,
+            Reason::parse("spam").unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn a_block_that_cannot_be_stored_is_a_storage_fault() {
+        let result = block_address(
+            &FaultAbuseRepo,
+            &moderator(),
+            addr(),
+            Reason::parse("spam").unwrap(),
+            OffsetDateTime::UNIX_EPOCH,
+            None,
+            BlockMode::Refuse,
+        )
+        .await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn a_block_that_cannot_be_lifted_is_a_storage_fault() {
+        let moderator = moderator();
+        let result = lift_address_block(&FaultAbuseRepo, &moderator, &addr()).await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn a_block_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = list_address_blocks(&FaultAbuseRepo).await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
+    }
+
+    #[tokio::test]
+    async fn a_block_check_that_cannot_be_run_is_a_storage_fault() {
+        let result = is_address_blocked(&FaultAbuseRepo, &addr(), OffsetDateTime::UNIX_EPOCH).await;
+        assert_eq!(result, Err(AbuseError::Storage(StorageError::new("away"))));
     }
 }
