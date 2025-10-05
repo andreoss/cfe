@@ -41,6 +41,7 @@ pub async fn register_handler(
         && !invitations
             .claim(invitation.id(), OffsetDateTime::now_utc())
             .await
+            .map_err(|_| storage_unavailable())?
     {
         return Err(error(StatusCode::CONFLICT, "invitation already used"));
     }
@@ -58,7 +59,10 @@ pub async fn register_handler(
         Ok(user) => user,
         Err(e) => {
             if let Some(invitation) = admission.invitation() {
-                invitations.release(invitation.id()).await;
+                invitations
+                    .release(invitation.id())
+                    .await
+                    .map_err(|_| storage_unavailable())?;
             }
             return Err(match e {
                 RegisterError::UsernameTaken => error(StatusCode::CONFLICT, "username taken"),
@@ -68,7 +72,10 @@ pub async fn register_handler(
         }
     };
     if let Some(invitation) = admission.invitation() {
-        invitations.attribute(invitation.id(), user.id()).await;
+        invitations
+            .attribute(invitation.id(), user.id())
+            .await
+            .map_err(|_| storage_unavailable())?;
     }
     let tokens = state.backend.mail_tokens();
     request_activation(

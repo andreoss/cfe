@@ -392,6 +392,8 @@ fn admission_error(e: AdmissionError) -> (StatusCode, Json<ErrorResponse>) {
         AdmissionError::CodeNotUsable(SpendError::Expired) => {
             error(StatusCode::FORBIDDEN, "invitation expired")
         }
+        AdmissionError::CodeNotUsable(SpendError::Storage(_)) => storage_unavailable(),
+        AdmissionError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -451,7 +453,9 @@ async fn topic_response(
         off_front: topic.is_off_front(),
         resolved: topic.is_resolved(),
         minor: topic.revision().map(|r| r.is_minor()).unwrap_or(false),
-        open_reports: count_open_for_topic(&*reports, topic.id()).await,
+        open_reports: count_open_for_topic(&*reports, topic.id())
+            .await
+            .map_err(|_| storage_unavailable())?,
     }))
 }
 
@@ -782,7 +786,7 @@ mod away_tests {
         }
 
         fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
-            self.inner.reports()
+            Arc::new(AwayReports)
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
@@ -790,11 +794,11 @@ mod away_tests {
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
-            self.inner.remarks()
+            Arc::new(AwayRemarks)
         }
 
         fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
-            self.inner.invitations()
+            Arc::new(AwayInvitations)
         }
 
         fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
@@ -1007,7 +1011,7 @@ mod away_tests {
         }
 
         fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
-            self.inner.reports()
+            Arc::new(AwayReports)
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
@@ -1015,11 +1019,11 @@ mod away_tests {
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
-            self.inner.remarks()
+            Arc::new(AwayRemarks)
         }
 
         fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
-            self.inner.invitations()
+            Arc::new(AwayInvitations)
         }
 
         fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
@@ -1291,7 +1295,7 @@ mod away_tests {
         }
 
         fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
-            self.inner.reports()
+            Arc::new(AwayReports)
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
@@ -1299,11 +1303,11 @@ mod away_tests {
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
-            self.inner.remarks()
+            Arc::new(AwayRemarks)
         }
 
         fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
-            self.inner.invitations()
+            Arc::new(AwayInvitations)
         }
 
         fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
@@ -1394,6 +1398,150 @@ mod away_tests {
             _poll_id: domain::PollId,
             _user_id: domain::UserId,
         ) -> app::StorageResult<Option<domain::PollOptionId>> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwayReports;
+
+    #[async_trait::async_trait]
+    impl app::ReportRepository for AwayReports {
+        async fn save(&self, _report: &domain::Report) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn update(&self, _report: &domain::Report) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_id(
+            &self,
+            _id: domain::ReportId,
+        ) -> app::StorageResult<Option<domain::Report>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_open(&self, _page: domain::Page) -> app::StorageResult<Vec<domain::Report>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_open(&self) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_open_for_topic(
+            &self,
+            _topic_id: domain::TopicId,
+        ) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_open_by_reporter(
+            &self,
+            _reporter_id: domain::UserId,
+            _target: domain::ReportTarget,
+        ) -> app::StorageResult<Option<domain::Report>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_by_reporter_since(
+            &self,
+            _reporter_id: domain::UserId,
+            _since: time::OffsetDateTime,
+        ) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwayRemarks;
+
+    #[async_trait::async_trait]
+    impl app::RemarkRepository for AwayRemarks {
+        async fn save(&self, _remark: &domain::Remark) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(
+            &self,
+            _author_id: domain::UserId,
+            _subject_id: domain::UserId,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find(
+            &self,
+            _author_id: domain::UserId,
+            _subject_id: domain::UserId,
+        ) -> app::StorageResult<Option<domain::Remark>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_by_author(
+            &self,
+            _author_id: domain::UserId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Remark>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_by_author(&self, _author_id: domain::UserId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwayInvitations;
+
+    #[async_trait::async_trait]
+    impl app::InvitationRepository for AwayInvitations {
+        async fn save(&self, _invitation: &domain::Invitation) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn claim(
+            &self,
+            _id: domain::InvitationId,
+            _at: time::OffsetDateTime,
+        ) -> app::StorageResult<bool> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn attribute(
+            &self,
+            _id: domain::InvitationId,
+            _by: domain::UserId,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn release(&self, _id: domain::InvitationId) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_code(
+            &self,
+            _code: &domain::InvitationCode,
+        ) -> app::StorageResult<Option<domain::Invitation>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn list_by_issuer(
+            &self,
+            _issuer_id: domain::UserId,
+            _page: domain::Page,
+        ) -> app::StorageResult<Vec<domain::Invitation>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_by_issuer(&self, _issuer_id: domain::UserId) -> app::StorageResult<u64> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn count_outstanding(
+            &self,
+            _issuer_id: domain::UserId,
+            _now: time::OffsetDateTime,
+        ) -> app::StorageResult<u64> {
             Err(app::StorageError::new("away"))
         }
     }
@@ -1601,6 +1749,68 @@ mod away_tests {
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 
+    #[tokio::test]
+    async fn a_remark_list_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = list_remarks_handler(
+            State(state),
+            axum::extract::Query(crate::handlers::PageParams {
+                page: None,
+                size: None,
+            }),
+            CurrentUser(away_user()),
+        )
+        .await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn an_invitation_list_that_cannot_be_read_answers_503() {
+        let state = away_engagement_state().await;
+        let Err((status, _)) = list_invitations_handler(
+            State(state),
+            axum::extract::Query(crate::handlers::PageParams {
+                page: None,
+                size: None,
+            }),
+            CurrentUser(away_user()),
+        )
+        .await
+        else {
+            panic!("a fault must answer, not a list");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_topic_with_unreadable_reports_answers_503() {
+        let state = away_engagement_state().await;
+        let owner = away_user();
+        state.backend.users().save(&owner).await.unwrap();
+        let section = domain::Section::new(
+            domain::SectionId::new(uuid::Uuid::nil()),
+            domain::Slug::parse("away").unwrap(),
+            domain::Title::parse("Away").unwrap(),
+        );
+        state.backend.sections().save(&section).await.unwrap();
+        let topic = domain::Topic::new(
+            domain::TopicId::new(uuid::Uuid::from_u128(1)),
+            section.id(),
+            owner.id(),
+            domain::Title::parse("Away").unwrap(),
+            domain::Body::parse("Nothing answers here.").unwrap(),
+            domain::TagSet::empty(),
+            time::OffsetDateTime::UNIX_EPOCH,
+        );
+        let Err((status, _)) = topic_response(&state, &topic).await else {
+            panic!("a fault must answer, not a topic");
+        };
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+
     struct AwayEnforcement;
 
     #[async_trait::async_trait]
@@ -1717,7 +1927,7 @@ mod away_tests {
         }
 
         fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
-            self.inner.reports()
+            Arc::new(AwayReports)
         }
 
         fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
@@ -1725,11 +1935,11 @@ mod away_tests {
         }
 
         fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
-            self.inner.remarks()
+            Arc::new(AwayRemarks)
         }
 
         fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
-            self.inner.invitations()
+            Arc::new(AwayInvitations)
         }
 
         fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {

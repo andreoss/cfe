@@ -531,7 +531,9 @@ pub async fn delete_remark_handler(
 ) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let subject = find_user_id(&state, &username).await?;
     let remarks = state.backend.remarks();
-    clear_remark(&*remarks, &current, subject).await;
+    clear_remark(&*remarks, &current, subject)
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -545,6 +547,7 @@ pub async fn remark_handler(
     Ok(Json(RemarkResponse {
         text: remark_about(&*remarks, &current, subject)
             .await
+            .map_err(|_| storage_unavailable())?
             .map(|r| r.text().as_str().to_owned()),
     }))
 }
@@ -557,7 +560,9 @@ pub async fn list_remarks_handler(
     let page = to_page(&params)?;
     let remarks = state.backend.remarks();
     let users = state.backend.users();
-    let list = list_remarks(&*remarks, &current, page).await;
+    let list = list_remarks(&*remarks, &current, page)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let mut responses = Vec::with_capacity(list.items.len());
     for remark in &list.items {
         let subject_username = match users.find_by_id(remark.subject_id()).await {
@@ -640,6 +645,7 @@ pub async fn issue_invitation_handler(
             StatusCode::UNPROCESSABLE_ENTITY,
             "too many unused invitations",
         ),
+        IssueError::Storage(_) => storage_unavailable(),
     })?;
     let response = to_invitation_response(&state, &invitation).await?;
     Ok((StatusCode::CREATED, Json(response)))
@@ -652,7 +658,9 @@ pub async fn list_invitations_handler(
 ) -> Result<Json<PagedResponse<InvitationResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let page = to_page(&params)?;
     let invitations = state.backend.invitations();
-    let list = list_invitations(&*invitations, &current, page).await;
+    let list = list_invitations(&*invitations, &current, page)
+        .await
+        .map_err(|_| storage_unavailable())?;
     let mut responses = Vec::with_capacity(list.items.len());
     for invitation in &list.items {
         responses.push(to_invitation_response(&state, invitation).await?);

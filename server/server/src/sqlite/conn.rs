@@ -61,14 +61,6 @@ impl Db {
         })
         .await
     }
-
-    pub async fn execute(&self, sql: &'static str, params: Vec<rusqlite::types::Value>) {
-        self.call(move |conn| {
-            conn.execute(sql, rusqlite::params_from_iter(params.iter()))
-                .expect("execute statement");
-        })
-        .await
-    }
 }
 
 pub fn path_from_url(url: &str) -> String {

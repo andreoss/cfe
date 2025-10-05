@@ -1,9 +1,9 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    count, limit_value, offset_value, opt_time, opt_uuid, read_opt_time, read_opt_uuid, read_time,
-    read_uuid, time_to_value, uuid_value,
+    limit_value, offset_value, opt_time, opt_uuid, read_opt_time, read_opt_uuid, read_time,
+    read_uuid, time_to_value, try_count, uuid_value,
 };
-use app::ReportRepository;
+use app::{ReportRepository, StorageError, StorageResult};
 use domain::{
     CommentId, Page, Reason, Report, ReportId, ReportKind, ReportTarget, TopicId, UserId,
 };
@@ -68,24 +68,28 @@ fn to_report(row: ReportRow) -> Report {
     )
 }
 
-async fn load_reports(db: &Db, sql: String, params: Vec<Value>) -> Vec<Report> {
+async fn load_reports(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<Report>> {
     let rows: Vec<ReportRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare reports");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(report_row(row))
                 })
-                .expect("query reports");
-            mapped.map(|r| r.expect("read report")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().map(to_report).collect()
+        .await?;
+    Ok(rows.into_iter().map(to_report).collect())
 }
 
 #[async_trait::async_trait]
 impl ReportRepository for SqliteReportRepository {
-    async fn save(&self, report: &Report) {
+    async fn save(&self, report: &Report) -> StorageResult<()> {
         let params = vec![
             uuid_value(report.id().as_uuid()),
             uuid_value(report.target().topic_id().as_uuid()),
@@ -96,41 +100,41 @@ impl ReportRepository for SqliteReportRepository {
             time_to_value(report.created_at()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO reports \
                  (id, topic_id, comment_id, reporter_id, kind, reason, created_at) \
                  VALUES (?, ?, ?, ?, ?, ?, ?)",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn update(&self, report: &Report) {
+    async fn update(&self, report: &Report) -> StorageResult<()> {
         let params = vec![
             opt_uuid(report.closed_by().map(|u| u.as_uuid())),
             opt_time(report.closed_at()),
             uuid_value(report.id().as_uuid()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE reports SET closed_by = ?, closed_at = ? WHERE id = ?",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn find_by_id(&self, id: ReportId) -> Option<Report> {
-        load_reports(
+    async fn find_by_id(&self, id: ReportId) -> StorageResult<Option<Report>> {
+        Ok(load_reports(
             &self.db,
             format!("SELECT {REPORT_COLUMNS} FROM reports WHERE id = ?"),
             vec![uuid_value(id.as_uuid())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list_open(&self, page: Page) -> Vec<Report> {
+    async fn list_open(&self, page: Page) -> StorageResult<Vec<Report>> {
         load_reports(
             &self.db,
             format!(
@@ -142,8 +146,8 @@ impl ReportRepository for SqliteReportRepository {
         .await
     }
 
-    async fn count_open(&self) -> u64 {
-        count(
+    async fn count_open(&self) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM reports WHERE closed_at IS NULL",
             Vec::new(),
@@ -151,8 +155,8 @@ impl ReportRepository for SqliteReportRepository {
         .await
     }
 
-    async fn count_open_for_topic(&self, topic_id: TopicId) -> u64 {
-        count(
+    async fn count_open_for_topic(&self, topic_id: TopicId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM reports WHERE topic_id = ? AND closed_at IS NULL",
             vec![uuid_value(topic_id.as_uuid())],
@@ -164,7 +168,7 @@ impl ReportRepository for SqliteReportRepository {
         &self,
         reporter_id: UserId,
         target: ReportTarget,
-    ) -> Option<Report> {
+    ) -> StorageResult<Option<Report>> {
         let (clause, params) = match target.comment_id() {
             Some(comment_id) => (
                 "reporter_id = ? AND comment_id = ? AND closed_at IS NULL",
@@ -181,18 +185,22 @@ impl ReportRepository for SqliteReportRepository {
                 ],
             ),
         };
-        load_reports(
+        Ok(load_reports(
             &self.db,
             format!("SELECT {REPORT_COLUMNS} FROM reports WHERE {clause}"),
             params,
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn count_by_reporter_since(&self, reporter_id: UserId, since: OffsetDateTime) -> u64 {
-        count(
+    async fn count_by_reporter_since(
+        &self,
+        reporter_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM reports WHERE reporter_id = ? AND created_at >= ?",
             vec![uuid_value(reporter_id.as_uuid()), time_to_value(since)],

@@ -85,18 +85,6 @@ pub fn offset_value(page: Page) -> Value {
     Value::Integer(page.offset() as i64)
 }
 
-pub async fn count(db: &Db, sql: &'static str, params: Vec<Value>) -> u64 {
-    let total: i64 = db
-        .call(move |conn| {
-            conn.query_row(sql, rusqlite::params_from_iter(params.iter()), |row| {
-                row.get(0)
-            })
-            .expect("count rows")
-        })
-        .await;
-    total as u64
-}
-
 pub async fn try_count(db: &Db, sql: &'static str, params: Vec<Value>) -> app::StorageResult<u64> {
     let total: i64 = db
         .try_call(move |conn| {

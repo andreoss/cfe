@@ -1,9 +1,9 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    count, limit_value, offset_value, opt_time, opt_uuid, read_opt_time, read_opt_uuid, read_time,
-    read_uuid, time_to_value, uuid_value,
+    limit_value, offset_value, opt_time, opt_uuid, read_opt_time, read_opt_uuid, read_time,
+    read_uuid, time_to_value, try_count, uuid_value,
 };
-use app::InvitationRepository;
+use app::{InvitationRepository, StorageError, StorageResult};
 use domain::{Invitation, InvitationCode, InvitationId, Page, UserId};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -57,24 +57,32 @@ fn to_invitation(row: InvitationRow) -> Option<Invitation> {
     })
 }
 
-async fn load_invitations(db: &Db, sql: String, params: Vec<Value>) -> Vec<Invitation> {
+async fn load_invitations(
+    db: &Db,
+    sql: String,
+    params: Vec<Value>,
+) -> StorageResult<Vec<Invitation>> {
     let rows: Vec<InvitationRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare invitations");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(invitation_row(row))
                 })
-                .expect("query invitations");
-            mapped.map(|r| r.expect("read invitation")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().filter_map(to_invitation).collect()
+        .await?;
+    Ok(rows.into_iter().filter_map(to_invitation).collect())
 }
 
 #[async_trait::async_trait]
 impl InvitationRepository for SqliteInvitationRepository {
-    async fn save(&self, invitation: &Invitation) {
+    async fn save(&self, invitation: &Invitation) -> StorageResult<()> {
         let params = vec![
             uuid_value(invitation.id().as_uuid()),
             Value::Text(invitation.code().as_str().to_owned()),
@@ -85,7 +93,7 @@ impl InvitationRepository for SqliteInvitationRepository {
             opt_uuid(invitation.spent_by().map(|by| by.as_uuid())),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO invitations \
                  (id, code, issuer_id, created_at, expires_at, spent_at, spent_by) \
                  VALUES (?, ?, ?, ?, ?, ?, ?) \
@@ -95,54 +103,58 @@ impl InvitationRepository for SqliteInvitationRepository {
                  spent_by = EXCLUDED.spent_by",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> bool {
+    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> StorageResult<bool> {
         let params = [time_to_value(at), uuid_value(id.as_uuid())];
         let changed: usize = self
             .db
-            .call(move |conn| {
+            .try_call(move |conn| {
                 conn.execute(
                     "UPDATE invitations SET spent_at = ? WHERE id = ? AND spent_at IS NULL",
                     rusqlite::params_from_iter(params.iter()),
                 )
-                .expect("claim invitation")
+                .map_err(StorageError::new)
             })
-            .await;
-        changed == 1
+            .await?;
+        Ok(changed == 1)
     }
 
-    async fn attribute(&self, id: InvitationId, by: UserId) {
+    async fn attribute(&self, id: InvitationId, by: UserId) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE invitations SET spent_by = ? WHERE id = ?",
                 vec![uuid_value(by.as_uuid()), uuid_value(id.as_uuid())],
             )
-            .await;
+            .await
     }
 
-    async fn release(&self, id: InvitationId) {
+    async fn release(&self, id: InvitationId) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE invitations SET spent_at = NULL, spent_by = NULL WHERE id = ?",
                 vec![uuid_value(id.as_uuid())],
             )
-            .await;
+            .await
     }
 
-    async fn find_by_code(&self, code: &InvitationCode) -> Option<Invitation> {
-        load_invitations(
+    async fn find_by_code(&self, code: &InvitationCode) -> StorageResult<Option<Invitation>> {
+        Ok(load_invitations(
             &self.db,
             format!("SELECT {INVITATION_COLUMNS} FROM invitations WHERE code = ?"),
             vec![Value::Text(code.as_str().to_owned())],
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list_by_issuer(&self, issuer_id: UserId, page: Page) -> Vec<Invitation> {
+    async fn list_by_issuer(
+        &self,
+        issuer_id: UserId,
+        page: Page,
+    ) -> StorageResult<Vec<Invitation>> {
         load_invitations(
             &self.db,
             format!(
@@ -158,8 +170,8 @@ impl InvitationRepository for SqliteInvitationRepository {
         .await
     }
 
-    async fn count_by_issuer(&self, issuer_id: UserId) -> u64 {
-        count(
+    async fn count_by_issuer(&self, issuer_id: UserId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM invitations WHERE issuer_id = ?",
             vec![uuid_value(issuer_id.as_uuid())],
@@ -167,8 +179,12 @@ impl InvitationRepository for SqliteInvitationRepository {
         .await
     }
 
-    async fn count_outstanding(&self, issuer_id: UserId, now: OffsetDateTime) -> u64 {
-        count(
+    async fn count_outstanding(
+        &self,
+        issuer_id: UserId,
+        now: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM invitations \
              WHERE issuer_id = ? AND spent_at IS NULL AND expires_at > ?",

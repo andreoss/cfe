@@ -1,5 +1,5 @@
 use crate::paging::Paged;
-use crate::ports::InvitationRepository;
+use crate::ports::{InvitationRepository, StorageError};
 use domain::{Invitation, InvitationCode, InvitationId, Page, User, UserId};
 use time::{Duration, OffsetDateTime};
 
@@ -22,11 +22,13 @@ impl Default for InvitationSettings {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum IssueError {
+    Storage(StorageError),
     TooManyOutstanding,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SpendError {
+    Storage(StorageError),
     Unknown,
     AlreadySpent,
     Expired,
@@ -34,6 +36,7 @@ pub enum SpendError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AdmissionError {
+    Storage(StorageError),
     CodeRequired,
     CodeNotUsable(SpendError),
 }
@@ -64,6 +67,7 @@ pub async fn admit(
     let invitation = invitations
         .find_by_code(code)
         .await
+        .map_err(AdmissionError::Storage)?
         .ok_or(AdmissionError::CodeNotUsable(SpendError::Unknown))?;
     if invitation.is_spent() {
         return Err(AdmissionError::CodeNotUsable(SpendError::AlreadySpent));
@@ -84,12 +88,18 @@ pub async fn issue_invitation(
     code: InvitationCode,
     now: OffsetDateTime,
 ) -> Result<Invitation, IssueError> {
-    let outstanding = invitations.count_outstanding(issuer.id(), now).await;
+    let outstanding = invitations
+        .count_outstanding(issuer.id(), now)
+        .await
+        .map_err(IssueError::Storage)?;
     if outstanding >= settings.max_outstanding {
         return Err(IssueError::TooManyOutstanding);
     }
     let invitation = Invitation::issue(id, code, issuer.id(), now, settings.lifetime);
-    invitations.save(&invitation).await;
+    invitations
+        .save(&invitation)
+        .await
+        .map_err(IssueError::Storage)?;
     Ok(invitation)
 }
 
@@ -102,6 +112,7 @@ pub async fn spend_invitation(
     let invitation = invitations
         .find_by_code(code)
         .await
+        .map_err(SpendError::Storage)?
         .ok_or(SpendError::Unknown)?;
     if invitation.is_spent() {
         return Err(SpendError::AlreadySpent);
@@ -109,10 +120,17 @@ pub async fn spend_invitation(
     if !invitation.is_spendable_at(now) {
         return Err(SpendError::Expired);
     }
-    if !invitations.claim(invitation.id(), now).await {
+    if !invitations
+        .claim(invitation.id(), now)
+        .await
+        .map_err(SpendError::Storage)?
+    {
         return Err(SpendError::AlreadySpent);
     }
-    invitations.attribute(invitation.id(), invitee).await;
+    invitations
+        .attribute(invitation.id(), invitee)
+        .await
+        .map_err(SpendError::Storage)?;
     Ok(invitation.spent(invitee, now))
 }
 
@@ -120,16 +138,16 @@ pub async fn list_invitations(
     invitations: &(impl InvitationRepository + ?Sized),
     issuer: &User,
     page: Page,
-) -> Paged<Invitation> {
-    let items = invitations.list_by_issuer(issuer.id(), page).await;
-    let total = invitations.count_by_issuer(issuer.id()).await;
-    Paged::new(items, page, total)
+) -> Result<Paged<Invitation>, StorageError> {
+    let items = invitations.list_by_issuer(issuer.id(), page).await?;
+    let total = invitations.count_by_issuer(issuer.id()).await?;
+    Ok(Paged::new(items, page, total))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::FakeInvitationRepo;
+    use crate::test_support::{FakeInvitationRepo, FaultInvitationRepo};
     use domain::{Email, Username};
 
     fn user(id: u128, name: &str) -> User {
@@ -226,16 +244,19 @@ mod tests {
         assert!(
             repo.claim(invitation.id(), OffsetDateTime::UNIX_EPOCH)
                 .await
+                .unwrap()
         );
         assert!(
             !repo
                 .claim(invitation.id(), OffsetDateTime::UNIX_EPOCH)
                 .await
+                .unwrap()
         );
-        repo.attribute(invitation.id(), first).await;
+        repo.attribute(invitation.id(), first).await.unwrap();
         assert_eq!(
             repo.find_by_code(&code("ABCDEFGHJKLM"))
                 .await
+                .unwrap()
                 .and_then(|i| i.spent_by()),
             Some(first)
         );
@@ -249,8 +270,9 @@ mod tests {
         assert!(
             repo.claim(invitation.id(), OffsetDateTime::UNIX_EPOCH)
                 .await
+                .unwrap()
         );
-        repo.release(invitation.id()).await;
+        repo.release(invitation.id()).await.unwrap();
         let later = UserId::new(uuid::Uuid::from_u128(3));
         let spent = spend_invitation(
             &repo,
@@ -376,7 +398,7 @@ mod tests {
         let two = user(2, "issuer_02");
         issued(&repo, &one, 1, "ABCDEFGHJKLM").await.unwrap();
         issued(&repo, &two, 2, "BBCDEFGHJKLM").await.unwrap();
-        let listed = list_invitations(&repo, &one, Page::first()).await;
+        let listed = list_invitations(&repo, &one, Page::first()).await.unwrap();
         assert_eq!(listed.total, 1);
         assert_eq!(listed.items[0].code().as_str(), "ABCDEFGHJKLM");
     }
@@ -394,7 +416,9 @@ mod tests {
         )
         .await
         .unwrap();
-        let listed = list_invitations(&repo, &issuer, Page::first()).await;
+        let listed = list_invitations(&repo, &issuer, Page::first())
+            .await
+            .unwrap();
         assert_eq!(listed.total, 1);
         assert!(listed.items[0].is_spent());
     }
@@ -513,5 +537,50 @@ mod tests {
             .await,
             Err(AdmissionError::CodeNotUsable(SpendError::Unknown))
         );
+    }
+
+    #[tokio::test]
+    async fn an_admission_that_cannot_be_checked_is_a_storage_fault() {
+        let result = admit(
+            &FaultInvitationRepo,
+            &settings(),
+            Some(&code("ABCDEFGHJKLM")),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(AdmissionError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_invitation_that_cannot_be_issued_is_a_storage_fault() {
+        let result = issue_invitation(
+            &FaultInvitationRepo,
+            &user(1, "issuer_01"),
+            &settings(),
+            InvitationId::new(uuid::Uuid::from_u128(1)),
+            code("ABCDEFGHJKLM"),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(IssueError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_code_that_cannot_be_spent_is_a_storage_fault() {
+        let result = spend_invitation(
+            &FaultInvitationRepo,
+            &code("ABCDEFGHJKLM"),
+            UserId::new(uuid::Uuid::from_u128(2)),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(SpendError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_invitation_list_that_cannot_be_read_is_a_storage_fault() {
+        let result =
+            list_invitations(&FaultInvitationRepo, &user(1, "issuer_01"), Page::first()).await;
+        assert!(result.is_err());
     }
 }

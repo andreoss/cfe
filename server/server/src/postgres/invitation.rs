@@ -1,4 +1,4 @@
-use app::InvitationRepository;
+use app::{InvitationRepository, StorageError, StorageResult};
 use domain::{Invitation, InvitationCode, InvitationId, Page, UserId};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -42,7 +42,7 @@ fn to_invitation(row: Row) -> Option<Invitation> {
 
 #[async_trait::async_trait]
 impl InvitationRepository for PgInvitationRepository {
-    async fn save(&self, invitation: &Invitation) {
+    async fn save(&self, invitation: &Invitation) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO invitations \
              (id, code, issuer_id, created_at, expires_at, spent_at, spent_by) \
@@ -64,50 +64,57 @@ impl InvitationRepository for PgInvitationRepository {
         .bind(invitation.spent_by().map(|by| by.as_uuid()))
         .execute(&self.pool)
         .await
-        .expect("insert invitation");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> bool {
+    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> StorageResult<bool> {
         let updated =
             sqlx::query("UPDATE invitations SET spent_at = $1 WHERE id = $2 AND spent_at IS NULL")
                 .bind(at)
                 .bind(id.as_uuid())
                 .execute(&self.pool)
                 .await
-                .expect("claim invitation");
-        updated.rows_affected() == 1
+                .map_err(StorageError::new)?;
+        Ok(updated.rows_affected() == 1)
     }
 
-    async fn attribute(&self, id: InvitationId, by: UserId) {
+    async fn attribute(&self, id: InvitationId, by: UserId) -> StorageResult<()> {
         sqlx::query("UPDATE invitations SET spent_by = $1 WHERE id = $2")
             .bind(by.as_uuid())
             .bind(id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("attribute invitation");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn release(&self, id: InvitationId) {
+    async fn release(&self, id: InvitationId) -> StorageResult<()> {
         sqlx::query("UPDATE invitations SET spent_at = NULL, spent_by = NULL WHERE id = $1")
             .bind(id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("release invitation");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_code(&self, code: &InvitationCode) -> Option<Invitation> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn find_by_code(&self, code: &InvitationCode) -> StorageResult<Option<Invitation>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM invitations WHERE code = $1"
         ))
         .bind(code.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query invitation")
-        .and_then(to_invitation)
+        .map_err(StorageError::new)?
+        .and_then(to_invitation))
     }
 
-    async fn list_by_issuer(&self, issuer_id: UserId, page: Page) -> Vec<Invitation> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn list_by_issuer(
+        &self,
+        issuer_id: UserId,
+        page: Page,
+    ) -> StorageResult<Vec<Invitation>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM invitations \
              WHERE issuer_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3"
         ))
@@ -116,23 +123,27 @@ impl InvitationRepository for PgInvitationRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query invitations")
+        .map_err(StorageError::new)?
         .into_iter()
         .filter_map(to_invitation)
-        .collect()
+        .collect())
     }
 
-    async fn count_by_issuer(&self, issuer_id: UserId) -> u64 {
+    async fn count_by_issuer(&self, issuer_id: UserId) -> StorageResult<u64> {
         let count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM invitations WHERE issuer_id = $1")
                 .bind(issuer_id.as_uuid())
                 .fetch_one(&self.pool)
                 .await
-                .expect("count invitations");
-        count as u64
+                .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn count_outstanding(&self, issuer_id: UserId, now: OffsetDateTime) -> u64 {
+    async fn count_outstanding(
+        &self,
+        issuer_id: UserId,
+        now: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM invitations \
              WHERE issuer_id = $1 AND spent_at IS NULL AND expires_at > $2",
@@ -141,7 +152,7 @@ impl InvitationRepository for PgInvitationRepository {
         .bind(now)
         .fetch_one(&self.pool)
         .await
-        .expect("count outstanding invitations");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }

@@ -275,18 +275,22 @@ pub trait MailTokenRepository {
 
 #[async_trait::async_trait]
 pub trait ReportRepository {
-    async fn save(&self, report: &Report);
-    async fn update(&self, report: &Report);
-    async fn find_by_id(&self, id: ReportId) -> Option<Report>;
-    async fn list_open(&self, page: Page) -> Vec<Report>;
-    async fn count_open(&self) -> u64;
-    async fn count_open_for_topic(&self, topic_id: TopicId) -> u64;
+    async fn save(&self, report: &Report) -> StorageResult<()>;
+    async fn update(&self, report: &Report) -> StorageResult<()>;
+    async fn find_by_id(&self, id: ReportId) -> StorageResult<Option<Report>>;
+    async fn list_open(&self, page: Page) -> StorageResult<Vec<Report>>;
+    async fn count_open(&self) -> StorageResult<u64>;
+    async fn count_open_for_topic(&self, topic_id: TopicId) -> StorageResult<u64>;
     async fn find_open_by_reporter(
         &self,
         reporter_id: UserId,
         target: ReportTarget,
-    ) -> Option<Report>;
-    async fn count_by_reporter_since(&self, reporter_id: UserId, since: OffsetDateTime) -> u64;
+    ) -> StorageResult<Option<Report>>;
+    async fn count_by_reporter_since(
+        &self,
+        reporter_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]
@@ -306,23 +310,25 @@ pub trait WatchRepository {
 
 #[async_trait::async_trait]
 pub trait InvitationRepository {
-    async fn save(&self, invitation: &Invitation);
-    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> bool;
-    async fn attribute(&self, id: InvitationId, by: UserId);
-    async fn release(&self, id: InvitationId);
-    async fn find_by_code(&self, code: &InvitationCode) -> Option<Invitation>;
-    async fn list_by_issuer(&self, issuer_id: UserId, page: Page) -> Vec<Invitation>;
-    async fn count_by_issuer(&self, issuer_id: UserId) -> u64;
-    async fn count_outstanding(&self, issuer_id: UserId, now: OffsetDateTime) -> u64;
+    async fn save(&self, invitation: &Invitation) -> StorageResult<()>;
+    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> StorageResult<bool>;
+    async fn attribute(&self, id: InvitationId, by: UserId) -> StorageResult<()>;
+    async fn release(&self, id: InvitationId) -> StorageResult<()>;
+    async fn find_by_code(&self, code: &InvitationCode) -> StorageResult<Option<Invitation>>;
+    async fn list_by_issuer(&self, issuer_id: UserId, page: Page)
+    -> StorageResult<Vec<Invitation>>;
+    async fn count_by_issuer(&self, issuer_id: UserId) -> StorageResult<u64>;
+    async fn count_outstanding(&self, issuer_id: UserId, now: OffsetDateTime)
+    -> StorageResult<u64>;
 }
 
 #[async_trait::async_trait]
 pub trait RemarkRepository {
-    async fn save(&self, remark: &Remark);
-    async fn delete(&self, author_id: UserId, subject_id: UserId);
-    async fn find(&self, author_id: UserId, subject_id: UserId) -> Option<Remark>;
-    async fn list_by_author(&self, author_id: UserId, page: Page) -> Vec<Remark>;
-    async fn count_by_author(&self, author_id: UserId) -> u64;
+    async fn save(&self, remark: &Remark) -> StorageResult<()>;
+    async fn delete(&self, author_id: UserId, subject_id: UserId) -> StorageResult<()>;
+    async fn find(&self, author_id: UserId, subject_id: UserId) -> StorageResult<Option<Remark>>;
+    async fn list_by_author(&self, author_id: UserId, page: Page) -> StorageResult<Vec<Remark>>;
+    async fn count_by_author(&self, author_id: UserId) -> StorageResult<u64>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -58,16 +58,22 @@ pub async fn report_content(
     if reports
         .find_open_by_reporter(reporter.id(), target)
         .await
+        .map_err(ReportError::Storage)?
         .is_some()
     {
         return Err(ReportError::AlreadyReported);
     }
     let since = now - REPORT_WINDOW;
-    if reports.count_by_reporter_since(reporter.id(), since).await >= REPORTS_PER_HOUR {
+    if reports
+        .count_by_reporter_since(reporter.id(), since)
+        .await
+        .map_err(ReportError::Storage)?
+        >= REPORTS_PER_HOUR
+    {
         return Err(ReportError::TooMany);
     }
     let report = Report::open(id, target, reporter.id(), kind, reason, now);
-    reports.save(&report).await;
+    reports.save(&report).await.map_err(ReportError::Storage)?;
     Ok(report)
 }
 
@@ -79,8 +85,11 @@ pub async fn list_open_reports(
     if !moderator.role().is_moderator() {
         return Err(ReportError::NotAuthorized);
     }
-    let items = reports.list_open(page).await;
-    let total = reports.count_open().await;
+    let items = reports
+        .list_open(page)
+        .await
+        .map_err(ReportError::Storage)?;
+    let total = reports.count_open().await.map_err(ReportError::Storage)?;
     Ok(Paged::new(items, page, total))
 }
 
@@ -93,19 +102,26 @@ pub async fn close_report(
     if !moderator.role().is_moderator() {
         return Err(ReportError::NotAuthorized);
     }
-    let report = reports.find_by_id(id).await.ok_or(ReportError::NotFound)?;
+    let report = reports
+        .find_by_id(id)
+        .await
+        .map_err(ReportError::Storage)?
+        .ok_or(ReportError::NotFound)?;
     if !report.is_open() {
         return Err(ReportError::AlreadyClosed);
     }
     let closed = report.closed(moderator.id(), now);
-    reports.update(&closed).await;
+    reports
+        .update(&closed)
+        .await
+        .map_err(ReportError::Storage)?;
     Ok(closed)
 }
 
 pub async fn count_open_for_topic(
     reports: &(impl ReportRepository + ?Sized),
     topic_id: TopicId,
-) -> u64 {
+) -> Result<u64, StorageError> {
     reports.count_open_for_topic(topic_id).await
 }
 
@@ -119,7 +135,7 @@ pub async fn reporter_of(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeCommentRepo, FakeReportRepo, FakeTopicRepo};
+    use crate::test_support::{FakeCommentRepo, FakeReportRepo, FakeTopicRepo, FaultReportRepo};
     use domain::{Body, Comment, Email, SectionId, TagSet, Title, Topic, Username};
 
     fn topic_id() -> TopicId {
@@ -203,7 +219,7 @@ mod tests {
         .unwrap();
         assert!(report.is_open());
         assert_eq!(report.target(), ReportTarget::Topic(topic_id()));
-        assert_eq!(reports.count_open().await, 1);
+        assert_eq!(reports.count_open().await.unwrap(), 1);
     }
 
     #[tokio::test]
@@ -301,7 +317,7 @@ mod tests {
             .await;
             assert!(result.is_ok());
         }
-        assert_eq!(reports.count_open_for_topic(topic_id()).await, 2);
+        assert_eq!(reports.count_open_for_topic(topic_id()).await.unwrap(), 2);
     }
 
     #[tokio::test]
@@ -357,8 +373,8 @@ mod tests {
             .unwrap();
         assert!(!closed.is_open());
         assert_eq!(closed.closed_by(), Some(keeper.id()));
-        assert_eq!(reports.count_open().await, 0);
-        assert_eq!(reports.count_open_for_topic(topic_id()).await, 0);
+        assert_eq!(reports.count_open().await.unwrap(), 0);
+        assert_eq!(reports.count_open_for_topic(topic_id()).await.unwrap(), 0);
     }
 
     #[tokio::test]
@@ -443,5 +459,52 @@ mod tests {
         )
         .await;
         assert_eq!(result, Err(ReportError::TargetNotFound));
+    }
+
+    #[tokio::test]
+    async fn a_report_that_cannot_be_stored_is_a_storage_fault() {
+        let result = report_content(
+            &FaultReportRepo,
+            &FakeTopicRepo::with(topic()),
+            &FakeCommentRepo::new(),
+            report_id(20),
+            &plain(1, "reader_01"),
+            topic().id(),
+            None,
+            ReportKind::Rule,
+            reason(),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(ReportError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_report_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = list_open_reports(
+            &FaultReportRepo,
+            &plain(1, "reader_01").promoted_to_moderator(),
+            Page::first(),
+        )
+        .await;
+        assert!(matches!(result, Err(ReportError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_report_that_cannot_be_closed_is_a_storage_fault() {
+        let result = close_report(
+            &FaultReportRepo,
+            &plain(1, "reader_01").promoted_to_moderator(),
+            report_id(20),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(ReportError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn an_open_report_count_that_cannot_be_read_is_a_storage_fault() {
+        let result = count_open_for_topic(&FaultReportRepo, topic().id()).await;
+        assert!(result.is_err());
     }
 }

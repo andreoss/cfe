@@ -27,7 +27,7 @@ pub async fn set_remark(
         .map_err(RemarkError::Storage)?
         .ok_or(RemarkError::SubjectNotFound)?;
     let remark = Remark::new(author.id(), subject_id, text, now);
-    remarks.save(&remark).await;
+    remarks.save(&remark).await.map_err(RemarkError::Storage)?;
     Ok(remark)
 }
 
@@ -35,35 +35,45 @@ pub async fn clear_remark(
     remarks: &(impl RemarkRepository + ?Sized),
     author: &User,
     subject_id: UserId,
-) {
-    remarks.delete(author.id(), subject_id).await;
+) -> Result<(), RemarkError> {
+    remarks
+        .delete(author.id(), subject_id)
+        .await
+        .map_err(RemarkError::Storage)
 }
 
 pub async fn remark_about(
     remarks: &(impl RemarkRepository + ?Sized),
     reader: &User,
     subject_id: UserId,
-) -> Option<Remark> {
-    remarks
+) -> Result<Option<Remark>, RemarkError> {
+    Ok(remarks
         .find(reader.id(), subject_id)
         .await
-        .filter(|r| r.readable_by(reader.id()))
+        .map_err(RemarkError::Storage)?
+        .filter(|r| r.readable_by(reader.id())))
 }
 
 pub async fn list_remarks(
     remarks: &(impl RemarkRepository + ?Sized),
     reader: &User,
     page: Page,
-) -> Paged<Remark> {
-    let items = remarks.list_by_author(reader.id(), page).await;
-    let total = remarks.count_by_author(reader.id()).await;
-    Paged::new(items, page, total)
+) -> Result<Paged<Remark>, RemarkError> {
+    let items = remarks
+        .list_by_author(reader.id(), page)
+        .await
+        .map_err(RemarkError::Storage)?;
+    let total = remarks
+        .count_by_author(reader.id())
+        .await
+        .map_err(RemarkError::Storage)?;
+    Ok(Paged::new(items, page, total))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeRemarkRepo, FakeUserRepo};
+    use crate::test_support::{FakeRemarkRepo, FakeUserRepo, FaultRemarkRepo};
     use domain::{Email, Username};
 
     fn user(id: u128, name: &str) -> User {
@@ -105,6 +115,7 @@ mod tests {
         assert_eq!(
             remark_about(&remarks, &author, subject.id())
                 .await
+                .unwrap()
                 .map(|r| r.text().as_str().to_owned()),
             Some("helpful".to_owned())
         );
@@ -128,11 +139,15 @@ mod tests {
         assert_eq!(
             remark_about(&remarks, &author, subject.id())
                 .await
+                .unwrap()
                 .map(|r| r.text().as_str().to_owned()),
             Some("second".to_owned())
         );
         assert_eq!(
-            list_remarks(&remarks, &author, Page::first()).await.total,
+            list_remarks(&remarks, &author, Page::first())
+                .await
+                .unwrap()
+                .total,
             1
         );
     }
@@ -150,9 +165,19 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(remark_about(&remarks, &subject, subject.id()).await, None);
+        assert_eq!(
+            remark_about(&remarks, &subject, subject.id())
+                .await
+                .unwrap(),
+            None
+        );
         let stranger = user(3, "stranger_01");
-        assert_eq!(remark_about(&remarks, &stranger, subject.id()).await, None);
+        assert_eq!(
+            remark_about(&remarks, &stranger, subject.id())
+                .await
+                .unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -198,10 +223,16 @@ mod tests {
         )
         .await
         .unwrap();
-        clear_remark(&remarks, &author, subject.id()).await;
-        assert_eq!(remark_about(&remarks, &author, subject.id()).await, None);
+        clear_remark(&remarks, &author, subject.id()).await.unwrap();
         assert_eq!(
-            list_remarks(&remarks, &author, Page::first()).await.total,
+            remark_about(&remarks, &author, subject.id()).await.unwrap(),
+            None
+        );
+        assert_eq!(
+            list_remarks(&remarks, &author, Page::first())
+                .await
+                .unwrap()
+                .total,
             0
         );
     }
@@ -232,15 +263,59 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            list_remarks(&remarks, &author, Page::first()).await.total,
+            list_remarks(&remarks, &author, Page::first())
+                .await
+                .unwrap()
+                .total,
             1
         );
-        assert_eq!(list_remarks(&remarks, &other, Page::first()).await.total, 1);
+        assert_eq!(
+            list_remarks(&remarks, &other, Page::first())
+                .await
+                .unwrap()
+                .total,
+            1
+        );
         assert_eq!(
             remark_about(&remarks, &other, subject.id())
                 .await
+                .unwrap()
                 .map(|r| r.text().as_str().to_owned()),
             Some("theirs".to_owned())
         );
+    }
+
+    #[tokio::test]
+    async fn a_remark_that_cannot_be_stored_is_a_storage_fault() {
+        let (users, author, subject) = (FakeUserRepo::new(), user(1, "a_01"), user(2, "s_01"));
+        users.save(&subject).await.unwrap();
+        let result = set_remark(
+            &FaultRemarkRepo,
+            &users,
+            &author,
+            subject.id(),
+            text("hi"),
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await;
+        assert!(matches!(result, Err(RemarkError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_remark_that_cannot_be_cleared_is_a_storage_fault() {
+        let result = clear_remark(&FaultRemarkRepo, &user(1, "a_01"), user(2, "s_01").id()).await;
+        assert!(matches!(result, Err(RemarkError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_remark_that_cannot_be_read_is_a_storage_fault() {
+        let result = remark_about(&FaultRemarkRepo, &user(1, "a_01"), user(2, "s_01").id()).await;
+        assert!(matches!(result, Err(RemarkError::Storage(_))));
+    }
+
+    #[tokio::test]
+    async fn a_remark_list_that_cannot_be_read_is_a_storage_fault() {
+        let result = list_remarks(&FaultRemarkRepo, &user(1, "a_01"), Page::first()).await;
+        assert!(matches!(result, Err(RemarkError::Storage(_))));
     }
 }

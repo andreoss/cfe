@@ -1,8 +1,8 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    count, limit_value, offset_value, read_time, read_uuid, time_to_value, uuid_value,
+    limit_value, offset_value, read_time, read_uuid, time_to_value, try_count, uuid_value,
 };
-use app::RemarkRepository;
+use app::{RemarkRepository, StorageError, StorageResult};
 use domain::{Page, Remark, RemarkText, UserId};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -45,24 +45,32 @@ fn to_remark(row: RemarkRow) -> Option<Remark> {
     })
 }
 
-async fn load_remarks(db: &Db, sql: &'static str, params: Vec<Value>) -> Vec<Remark> {
+async fn load_remarks(
+    db: &Db,
+    sql: &'static str,
+    params: Vec<Value>,
+) -> StorageResult<Vec<Remark>> {
     let rows: Vec<RemarkRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(sql).expect("prepare remarks");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(remark_row(row))
                 })
-                .expect("query remarks");
-            mapped.map(|r| r.expect("read remark")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().filter_map(to_remark).collect()
+        .await?;
+    Ok(rows.into_iter().filter_map(to_remark).collect())
 }
 
 #[async_trait::async_trait]
 impl RemarkRepository for SqliteRemarkRepository {
-    async fn save(&self, remark: &Remark) {
+    async fn save(&self, remark: &Remark) -> StorageResult<()> {
         let params = vec![
             uuid_value(remark.author_id().as_uuid()),
             uuid_value(remark.subject_id().as_uuid()),
@@ -70,45 +78,45 @@ impl RemarkRepository for SqliteRemarkRepository {
             time_to_value(remark.created_at()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO remarks (author_id, subject_id, text, created_at) \
                  VALUES (?, ?, ?, ?) \
                  ON CONFLICT (author_id, subject_id) \
                  DO UPDATE SET text = excluded.text, created_at = excluded.created_at",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn delete(&self, author_id: UserId, subject_id: UserId) {
+    async fn delete(&self, author_id: UserId, subject_id: UserId) -> StorageResult<()> {
         self.db
-            .execute(
+            .try_execute(
                 "DELETE FROM remarks WHERE author_id = ? AND subject_id = ?",
                 vec![
                     uuid_value(author_id.as_uuid()),
                     uuid_value(subject_id.as_uuid()),
                 ],
             )
-            .await;
+            .await
     }
 
-    async fn find(&self, author_id: UserId, subject_id: UserId) -> Option<Remark> {
+    async fn find(&self, author_id: UserId, subject_id: UserId) -> StorageResult<Option<Remark>> {
         let params = vec![
             uuid_value(author_id.as_uuid()),
             uuid_value(subject_id.as_uuid()),
         ];
-        load_remarks(
+        Ok(load_remarks(
             &self.db,
             "SELECT author_id, subject_id, text, created_at FROM remarks \
              WHERE author_id = ? AND subject_id = ?",
             params,
         )
-        .await
+        .await?
         .into_iter()
-        .next()
+        .next())
     }
 
-    async fn list_by_author(&self, author_id: UserId, page: Page) -> Vec<Remark> {
+    async fn list_by_author(&self, author_id: UserId, page: Page) -> StorageResult<Vec<Remark>> {
         let params = vec![
             uuid_value(author_id.as_uuid()),
             limit_value(page),
@@ -123,8 +131,8 @@ impl RemarkRepository for SqliteRemarkRepository {
         .await
     }
 
-    async fn count_by_author(&self, author_id: UserId) -> u64 {
-        count(
+    async fn count_by_author(&self, author_id: UserId) -> StorageResult<u64> {
+        try_count(
             &self.db,
             "SELECT COUNT(*) FROM remarks WHERE author_id = ?",
             vec![uuid_value(author_id.as_uuid())],

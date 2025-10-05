@@ -1674,28 +1674,32 @@ impl FakeReportRepo {
 
 #[async_trait::async_trait]
 impl ReportRepository for FakeReportRepo {
-    async fn save(&self, report: &Report) {
+    async fn save(&self, report: &Report) -> StorageResult<()> {
         self.reports.lock().unwrap().push(report.clone());
+        Ok(())
     }
 
-    async fn update(&self, report: &Report) {
+    async fn update(&self, report: &Report) -> StorageResult<()> {
         let mut stored = self.reports.lock().unwrap();
         if let Some(slot) = stored.iter_mut().find(|r| r.id() == report.id()) {
             *slot = report.clone();
         }
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: ReportId) -> Option<Report> {
-        self.reports
+    async fn find_by_id(&self, id: ReportId) -> StorageResult<Option<Report>> {
+        Ok(self
+            .reports
             .lock()
             .unwrap()
             .iter()
             .find(|r| r.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_open(&self, page: Page) -> Vec<Report> {
-        self.reports
+    async fn list_open(&self, page: Page) -> StorageResult<Vec<Report>> {
+        Ok(self
+            .reports
             .lock()
             .unwrap()
             .iter()
@@ -1703,41 +1707,48 @@ impl ReportRepository for FakeReportRepo {
             .skip(page.offset() as usize)
             .take(page.size() as usize)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_open(&self) -> u64 {
-        self.reports
+    async fn count_open(&self) -> StorageResult<u64> {
+        Ok(self
+            .reports
             .lock()
             .unwrap()
             .iter()
             .filter(|r| r.is_open())
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn count_open_for_topic(&self, topic_id: TopicId) -> u64 {
-        self.reports
+    async fn count_open_for_topic(&self, topic_id: TopicId) -> StorageResult<u64> {
+        Ok(self
+            .reports
             .lock()
             .unwrap()
             .iter()
             .filter(|r| r.is_open() && r.target().topic_id() == topic_id)
-            .count() as u64
+            .count() as u64)
     }
 
     async fn find_open_by_reporter(
         &self,
         reporter_id: UserId,
         target: ReportTarget,
-    ) -> Option<Report> {
-        self.reports
+    ) -> StorageResult<Option<Report>> {
+        Ok(self
+            .reports
             .lock()
             .unwrap()
             .iter()
             .find(|r| r.is_open() && r.reporter_id() == reporter_id && r.target() == target)
-            .cloned()
+            .cloned())
     }
 
-    async fn count_by_reporter_since(&self, reporter_id: UserId, _since: OffsetDateTime) -> u64 {
+    async fn count_by_reporter_since(
+        &self,
+        reporter_id: UserId,
+        _since: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let forced = self
             .recent
             .lock()
@@ -1745,7 +1756,7 @@ impl ReportRepository for FakeReportRepo {
             .iter()
             .find(|(id, _)| *id == reporter_id)
             .map(|(_, count)| *count);
-        match forced {
+        Ok(match forced {
             Some(count) => count,
             None => self
                 .reports
@@ -1754,7 +1765,52 @@ impl ReportRepository for FakeReportRepo {
                 .iter()
                 .filter(|r| r.reporter_id() == reporter_id)
                 .count() as u64,
-        }
+        })
+    }
+}
+
+pub struct FaultReportRepo;
+
+#[async_trait::async_trait]
+impl ReportRepository for FaultReportRepo {
+    async fn save(&self, _report: &Report) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn update(&self, _report: &Report) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_id(&self, _id: ReportId) -> StorageResult<Option<Report>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_open(&self, _page: Page) -> StorageResult<Vec<Report>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_open(&self) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_open_for_topic(&self, _topic_id: TopicId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_open_by_reporter(
+        &self,
+        _reporter_id: UserId,
+        _target: ReportTarget,
+    ) -> StorageResult<Option<Report>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_by_reporter_since(
+        &self,
+        _reporter_id: UserId,
+        _since: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1920,48 +1976,56 @@ impl FakeInvitationRepo {
 
 #[async_trait::async_trait]
 impl InvitationRepository for FakeInvitationRepo {
-    async fn save(&self, invitation: &Invitation) {
+    async fn save(&self, invitation: &Invitation) -> StorageResult<()> {
         let mut stored = self.invitations.lock().unwrap();
         stored.retain(|i| i.id() != invitation.id());
         stored.push(invitation.clone());
+        Ok(())
     }
 
-    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> bool {
+    async fn claim(&self, id: InvitationId, at: OffsetDateTime) -> StorageResult<bool> {
         let mut stored = self.invitations.lock().unwrap();
         let Some(found) = stored.iter_mut().find(|i| i.id() == id) else {
-            return false;
+            return Ok(false);
         };
         if found.is_spent() {
-            return false;
+            return Ok(false);
         }
         *found = found.claimed(at);
-        true
+        Ok(true)
     }
 
-    async fn attribute(&self, id: InvitationId, by: UserId) {
+    async fn attribute(&self, id: InvitationId, by: UserId) -> StorageResult<()> {
         let mut stored = self.invitations.lock().unwrap();
         if let Some(found) = stored.iter_mut().find(|i| i.id() == id) {
             *found = found.attributed(by);
         }
+        Ok(())
     }
 
-    async fn release(&self, id: InvitationId) {
+    async fn release(&self, id: InvitationId) -> StorageResult<()> {
         let mut stored = self.invitations.lock().unwrap();
         if let Some(found) = stored.iter_mut().find(|i| i.id() == id) {
             *found = found.released();
         }
+        Ok(())
     }
 
-    async fn find_by_code(&self, code: &InvitationCode) -> Option<Invitation> {
-        self.invitations
+    async fn find_by_code(&self, code: &InvitationCode) -> StorageResult<Option<Invitation>> {
+        Ok(self
+            .invitations
             .lock()
             .unwrap()
             .iter()
             .find(|i| i.code() == code)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_by_issuer(&self, issuer_id: UserId, page: Page) -> Vec<Invitation> {
+    async fn list_by_issuer(
+        &self,
+        issuer_id: UserId,
+        page: Page,
+    ) -> StorageResult<Vec<Invitation>> {
         let mut mine: Vec<Invitation> = self
             .invitations
             .lock()
@@ -1971,28 +2035,80 @@ impl InvitationRepository for FakeInvitationRepo {
             .cloned()
             .collect();
         mine.sort_by_key(|i| std::cmp::Reverse(i.created_at()));
-        mine.into_iter()
+        Ok(mine
+            .into_iter()
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
-            .collect()
+            .collect())
     }
 
-    async fn count_by_issuer(&self, issuer_id: UserId) -> u64 {
-        self.invitations
+    async fn count_by_issuer(&self, issuer_id: UserId) -> StorageResult<u64> {
+        Ok(self
+            .invitations
             .lock()
             .unwrap()
             .iter()
             .filter(|i| i.issuer_id() == issuer_id)
-            .count() as u64
+            .count() as u64)
     }
 
-    async fn count_outstanding(&self, issuer_id: UserId, now: OffsetDateTime) -> u64 {
-        self.invitations
+    async fn count_outstanding(
+        &self,
+        issuer_id: UserId,
+        now: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Ok(self
+            .invitations
             .lock()
             .unwrap()
             .iter()
             .filter(|i| i.issuer_id() == issuer_id && i.is_spendable_at(now))
-            .count() as u64
+            .count() as u64)
+    }
+}
+
+pub struct FaultInvitationRepo;
+
+#[async_trait::async_trait]
+impl InvitationRepository for FaultInvitationRepo {
+    async fn save(&self, _invitation: &Invitation) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn claim(&self, _id: InvitationId, _at: OffsetDateTime) -> StorageResult<bool> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn attribute(&self, _id: InvitationId, _by: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn release(&self, _id: InvitationId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_code(&self, _code: &InvitationCode) -> StorageResult<Option<Invitation>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_by_issuer(
+        &self,
+        _issuer_id: UserId,
+        _page: Page,
+    ) -> StorageResult<Vec<Invitation>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_by_issuer(&self, _issuer_id: UserId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_outstanding(
+        &self,
+        _issuer_id: UserId,
+        _now: OffsetDateTime,
+    ) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -2219,32 +2335,36 @@ impl FakeRemarkRepo {
 
 #[async_trait::async_trait]
 impl RemarkRepository for FakeRemarkRepo {
-    async fn save(&self, remark: &Remark) {
+    async fn save(&self, remark: &Remark) -> StorageResult<()> {
         let mut stored = self.remarks.lock().unwrap();
         stored.retain(|r| {
             !(r.author_id() == remark.author_id() && r.subject_id() == remark.subject_id())
         });
         stored.push(remark.clone());
+        Ok(())
     }
 
-    async fn delete(&self, author_id: UserId, subject_id: UserId) {
+    async fn delete(&self, author_id: UserId, subject_id: UserId) -> StorageResult<()> {
         self.remarks
             .lock()
             .unwrap()
             .retain(|r| !(r.author_id() == author_id && r.subject_id() == subject_id));
+        Ok(())
     }
 
-    async fn find(&self, author_id: UserId, subject_id: UserId) -> Option<Remark> {
-        self.remarks
+    async fn find(&self, author_id: UserId, subject_id: UserId) -> StorageResult<Option<Remark>> {
+        Ok(self
+            .remarks
             .lock()
             .unwrap()
             .iter()
             .find(|r| r.author_id() == author_id && r.subject_id() == subject_id)
-            .cloned()
+            .cloned())
     }
 
-    async fn list_by_author(&self, author_id: UserId, page: Page) -> Vec<Remark> {
-        self.remarks
+    async fn list_by_author(&self, author_id: UserId, page: Page) -> StorageResult<Vec<Remark>> {
+        Ok(self
+            .remarks
             .lock()
             .unwrap()
             .iter()
@@ -2252,15 +2372,41 @@ impl RemarkRepository for FakeRemarkRepo {
             .skip(page.offset() as usize)
             .take(page.limit() as usize)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn count_by_author(&self, author_id: UserId) -> u64 {
-        self.remarks
+    async fn count_by_author(&self, author_id: UserId) -> StorageResult<u64> {
+        Ok(self
+            .remarks
             .lock()
             .unwrap()
             .iter()
             .filter(|r| r.author_id() == author_id)
-            .count() as u64
+            .count() as u64)
+    }
+}
+
+pub struct FaultRemarkRepo;
+
+#[async_trait::async_trait]
+impl RemarkRepository for FaultRemarkRepo {
+    async fn save(&self, _remark: &Remark) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _author_id: UserId, _subject_id: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find(&self, _author_id: UserId, _subject_id: UserId) -> StorageResult<Option<Remark>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn list_by_author(&self, _author_id: UserId, _page: Page) -> StorageResult<Vec<Remark>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn count_by_author(&self, _author_id: UserId) -> StorageResult<u64> {
+        Err(StorageError::new("away"))
     }
 }

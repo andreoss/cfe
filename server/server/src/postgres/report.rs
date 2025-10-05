@@ -1,4 +1,4 @@
-use app::ReportRepository;
+use app::{ReportRepository, StorageError, StorageResult};
 use domain::{
     CommentId, Page, Reason, Report, ReportId, ReportKind, ReportTarget, TopicId, UserId,
 };
@@ -51,7 +51,7 @@ fn to_report(row: Row) -> Report {
 
 #[async_trait::async_trait]
 impl ReportRepository for PgReportRepository {
-    async fn save(&self, report: &Report) {
+    async fn save(&self, report: &Report) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO reports \
              (id, topic_id, comment_id, reporter_id, kind, reason, created_at) \
@@ -66,32 +66,34 @@ impl ReportRepository for PgReportRepository {
         .bind(report.created_at())
         .execute(&self.pool)
         .await
-        .expect("insert report");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn update(&self, report: &Report) {
+    async fn update(&self, report: &Report) -> StorageResult<()> {
         sqlx::query("UPDATE reports SET closed_by = $2, closed_at = $3 WHERE id = $1")
             .bind(report.id().as_uuid())
             .bind(report.closed_by().map(|u| u.as_uuid()))
             .bind(report.closed_at())
             .execute(&self.pool)
             .await
-            .expect("update report");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_id(&self, id: ReportId) -> Option<Report> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn find_by_id(&self, id: ReportId) -> StorageResult<Option<Report>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM reports WHERE id = $1"
         ))
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query report")
-        .map(to_report)
+        .map_err(StorageError::new)?
+        .map(to_report))
     }
 
-    async fn list_open(&self, page: Page) -> Vec<Report> {
-        sqlx::query_as::<_, Row>(&format!(
+    async fn list_open(&self, page: Page) -> StorageResult<Vec<Report>> {
+        Ok(sqlx::query_as::<_, Row>(&format!(
             "SELECT {SELECT_COLUMNS} FROM reports \
              WHERE closed_at IS NULL ORDER BY created_at DESC \
              LIMIT $1 OFFSET $2"
@@ -100,36 +102,36 @@ impl ReportRepository for PgReportRepository {
         .bind(page.offset() as i64)
         .fetch_all(&self.pool)
         .await
-        .expect("query reports")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_report)
-        .collect()
+        .collect())
     }
 
-    async fn count_open(&self) -> u64 {
+    async fn count_open(&self) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reports WHERE closed_at IS NULL")
             .fetch_one(&self.pool)
             .await
-            .expect("count reports");
-        count as u64
+            .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn count_open_for_topic(&self, topic_id: TopicId) -> u64 {
+    async fn count_open_for_topic(&self, topic_id: TopicId) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM reports WHERE topic_id = $1 AND closed_at IS NULL",
         )
         .bind(topic_id.as_uuid())
         .fetch_one(&self.pool)
         .await
-        .expect("count reports for topic");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
     async fn find_open_by_reporter(
         &self,
         reporter_id: UserId,
         target: ReportTarget,
-    ) -> Option<Report> {
+    ) -> StorageResult<Option<Report>> {
         let (clause, scope) = match target.comment_id() {
             Some(comment_id) => ("comment_id = $2", comment_id.as_uuid()),
             None => (
@@ -141,16 +143,20 @@ impl ReportRepository for PgReportRepository {
             "SELECT {SELECT_COLUMNS} FROM reports \
              WHERE reporter_id = $1 AND {clause} AND closed_at IS NULL"
         );
-        sqlx::query_as::<_, Row>(&sql)
+        Ok(sqlx::query_as::<_, Row>(&sql)
             .bind(reporter_id.as_uuid())
             .bind(scope)
             .fetch_optional(&self.pool)
             .await
-            .expect("query open report")
-            .map(to_report)
+            .map_err(StorageError::new)?
+            .map(to_report))
     }
 
-    async fn count_by_reporter_since(&self, reporter_id: UserId, since: OffsetDateTime) -> u64 {
+    async fn count_by_reporter_since(
+        &self,
+        reporter_id: UserId,
+        since: OffsetDateTime,
+    ) -> StorageResult<u64> {
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM reports WHERE reporter_id = $1 AND created_at >= $2",
         )
@@ -158,7 +164,7 @@ impl ReportRepository for PgReportRepository {
         .bind(since)
         .fetch_one(&self.pool)
         .await
-        .expect("count reports by reporter");
-        count as u64
+        .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 }
