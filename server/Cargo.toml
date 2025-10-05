@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["domain", "app", "server", "client", "front"]
+members = ["domain", "app", "server", "client", "front", "stub"]
 
 [workspace.dependencies]
 uuid = { version = "1", features = ["v4", "serde"] }
