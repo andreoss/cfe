@@ -438,10 +438,9 @@ mod tests {
 
     async fn repository() -> SqliteAbuseRepository {
         let db = Db::open(":memory:");
-        db.call(|conn| {
-            conn.execute_batch(SCHEMA).expect("run schema");
-        })
-        .await;
+        db.try_call(|conn| conn.execute_batch(SCHEMA).map_err(StorageError::new))
+            .await
+            .unwrap();
         SqliteAbuseRepository::new(db)
     }
 

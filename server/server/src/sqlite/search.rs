@@ -2,7 +2,7 @@ use crate::ranking::{SEARCH_LIMIT, arrange};
 use crate::sqlite::comment::{COMMENT_COLUMNS, CommentRow, comment_row, to_comment};
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{TOPIC_COLUMNS, TopicRow, to_topic, topic_row, try_tags_for};
-use app::{SearchRepository, StorageResult};
+use app::{SearchRepository, StorageError, StorageResult};
 use domain::{ContentItem, Criteria, Order};
 use rusqlite::types::Value;
 
@@ -51,7 +51,7 @@ impl SearchRepository for SqliteSearchRepository {
                 Value::Integer(SEARCH_LIMIT),
             ];
             self.db
-                .call(move |conn| {
+                .try_call(move |conn| {
                     let mut stmt = conn
                         .prepare(&format!(
                             "SELECT {TOPIC_COLUMNS}, {TOPIC_RANK} AS rank FROM topics \
@@ -60,16 +60,20 @@ impl SearchRepository for SqliteSearchRepository {
                              OR lower(body) LIKE ? ESCAPE '\\') \
                              ORDER BY {by} LIMIT ?"
                         ))
-                        .expect("prepare search topics");
+                        .map_err(StorageError::new)?;
                     let mapped = stmt
                         .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                             let rank: i32 = row.get("rank").expect("read rank");
                             Ok((rank, topic_row(row)))
                         })
-                        .expect("query search topics");
-                    mapped.map(|r| r.expect("read topic")).collect()
+                        .map_err(StorageError::new)?;
+                    let mut out = Vec::new();
+                    for row in mapped {
+                        out.push(row.map_err(StorageError::new)?);
+                    }
+                    Ok(out)
                 })
-                .await
+                .await?
         } else {
             Vec::new()
         };
@@ -81,21 +85,25 @@ impl SearchRepository for SqliteSearchRepository {
             };
             let params = [Value::Text(pattern), Value::Integer(SEARCH_LIMIT)];
             self.db
-                .call(move |conn| {
+                .try_call(move |conn| {
                     let mut stmt = conn
                         .prepare(&format!(
                             "SELECT {COMMENT_COLUMNS} FROM comments WHERE deleted_at IS NULL \
                              AND lower(body) LIKE ? ESCAPE '\\' ORDER BY {by} LIMIT ?"
                         ))
-                        .expect("prepare search comments");
+                        .map_err(StorageError::new)?;
                     let mapped = stmt
                         .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                             Ok(comment_row(row))
                         })
-                        .expect("query search comments");
-                    mapped.map(|r| r.expect("read comment")).collect()
+                        .map_err(StorageError::new)?;
+                    let mut out = Vec::new();
+                    for row in mapped {
+                        out.push(row.map_err(StorageError::new)?);
+                    }
+                    Ok(out)
                 })
-                .await
+                .await?
         } else {
             Vec::new()
         };

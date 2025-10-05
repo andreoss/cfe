@@ -107,19 +107,6 @@ pub fn to_topic(row: TopicRow, tags: TagSet) -> Topic {
     .with_lifecycle(row.draft, row.sticky, row.off_front, row.resolved)
 }
 
-pub async fn tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> TagSet {
-    let rows = sqlx::query("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY position")
-        .bind(topic_id)
-        .fetch_all(pool)
-        .await
-        .expect("query topic tags");
-    let tags: Vec<String> = rows
-        .into_iter()
-        .map(|r| r.get::<String, _>("tag"))
-        .collect();
-    TagSet::parse(&tags).expect("stored tags are valid")
-}
-
 pub async fn try_tags_for(pool: &MySqlPool, topic_id: uuid::Uuid) -> StorageResult<TagSet> {
     let rows = sqlx::query("SELECT tag FROM topic_tags WHERE topic_id = ? ORDER BY position")
         .bind(topic_id)

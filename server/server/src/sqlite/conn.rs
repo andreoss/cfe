@@ -19,21 +19,6 @@ impl Db {
         }
     }
 
-    pub async fn call<T, F>(&self, f: F) -> T
-    where
-        T: Send + 'static,
-        F: FnOnce(&Connection) -> T + Send + 'static,
-    {
-        let conn = self.conn.clone();
-        tokio::task::spawn_blocking(move || {
-            let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            f(&guard)
-        })
-        .await
-        .expect("database task")
-    }
-
-    #[allow(dead_code)]
     pub async fn try_call<T, F>(&self, f: F) -> Result<T, StorageError>
     where
         T: Send + 'static,
@@ -48,7 +33,6 @@ impl Db {
         .map_err(StorageError::new)?
     }
 
-    #[allow(dead_code)]
     pub async fn try_execute(
         &self,
         sql: &'static str,
@@ -81,17 +65,19 @@ mod tests {
     #[tokio::test]
     async fn runs_statements_on_a_blocking_task() {
         let db = Db::open(":memory:");
-        db.call(|conn| {
+        db.try_call(|conn| {
             conn.execute_batch("CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (7)")
-                .expect("create");
+                .map_err(StorageError::new)
         })
-        .await;
+        .await
+        .unwrap();
         let n: i32 = db
-            .call(|conn| {
+            .try_call(|conn| {
                 conn.query_row("SELECT n FROM t", [], |row| row.get(0))
-                    .expect("query")
+                    .map_err(StorageError::new)
             })
-            .await;
+            .await
+            .unwrap();
         assert_eq!(n, 7);
     }
 
@@ -119,24 +105,27 @@ mod tests {
     #[tokio::test]
     async fn shares_one_connection_across_clones() {
         let db = Db::open(":memory:");
-        db.call(|conn| {
+        db.try_call(|conn| {
             conn.execute_batch("CREATE TABLE t (n INTEGER)")
-                .expect("create");
+                .map_err(StorageError::new)
         })
-        .await;
+        .await
+        .unwrap();
         let other = db.clone();
         other
-            .call(|conn| {
+            .try_call(|conn| {
                 conn.execute_batch("INSERT INTO t VALUES (1)")
-                    .expect("insert");
+                    .map_err(StorageError::new)
             })
-            .await;
+            .await
+            .unwrap();
         let count: i64 = db
-            .call(|conn| {
+            .try_call(|conn| {
                 conn.query_row("SELECT COUNT(*) FROM t", [], |row| row.get(0))
-                    .expect("count")
+                    .map_err(StorageError::new)
             })
-            .await;
+            .await
+            .unwrap();
         assert_eq!(count, 1);
     }
 }

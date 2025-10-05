@@ -1,5 +1,5 @@
 use crate::mysql::comment::{COMMENT_COLUMNS, CommentRow, to_comment};
-use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic};
+use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, to_topic, try_tags_for};
 use crate::ranking::{SEARCH_LIMIT, arrange};
 use app::{SearchRepository, StorageError, StorageResult};
 use domain::{ContentItem, Criteria, Order};
@@ -76,7 +76,7 @@ impl SearchRepository for MySqlSearchRepository {
 
         let mut ranked: Vec<(f32, ContentItem)> = Vec::new();
         for row in topic_rows {
-            let tags = tags_for(&self.pool, row.topic.id).await;
+            let tags = try_tags_for(&self.pool, row.topic.id).await?;
             ranked.push((row.score, ContentItem::Topic(to_topic(row.topic, tags))));
         }
         for row in comment_rows {

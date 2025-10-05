@@ -1,5 +1,5 @@
 use crate::mysql::comment::{COMMENT_COLUMNS, CommentRow, to_comment};
-use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, tags_for, to_topic};
+use crate::mysql::topic::{TOPIC_COLUMNS, TopicRow, to_topic, try_tags_for};
 use app::{ActivityRepository, StorageError, StorageResult};
 use domain::ContentItem;
 use sqlx::MySqlPool;
@@ -40,7 +40,7 @@ impl ActivityRepository for MySqlActivityRepository {
         let mut dated: Vec<(OffsetDateTime, ContentItem)> = Vec::new();
         for row in topic_rows {
             let created_at = row.created_at;
-            let tags = tags_for(&self.pool, row.id).await;
+            let tags = try_tags_for(&self.pool, row.id).await?;
             dated.push((created_at, ContentItem::Topic(to_topic(row, tags))));
         }
         for row in comment_rows {

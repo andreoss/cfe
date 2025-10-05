@@ -20,6 +20,7 @@ use crate::sqlite::session::SqliteSessionRepository;
 use crate::sqlite::topic::SqliteTopicRepository;
 use crate::sqlite::user::SqliteUserRepository;
 use crate::sqlite::watch::SqliteWatchRepository;
+use app::StorageError;
 use app::{
     AbuseRepository, ActivityRepository, AttachmentRepository, AvatarRepository,
     BookmarkRepository, CommentRepository, EnforcementRepository, GroupRepository,
@@ -39,19 +40,21 @@ const SCHEMA: &str = include_str!("../../migrations_sqlite/0001_schema.sql");
 impl SqliteBackend {
     pub async fn connect(url: &str) -> Self {
         let db = Db::open(&path_from_url(url));
-        db.call(|conn| {
+        db.try_call(|conn| {
             let already: i64 = conn
                 .query_row(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'users'",
                     [],
                     |row| row.get(0),
                 )
-                .expect("inspect schema");
+                .map_err(StorageError::new)?;
             if already == 0 {
-                conn.execute_batch(SCHEMA).expect("run migrations");
+                conn.execute_batch(SCHEMA).map_err(StorageError::new)?;
             }
+            Ok(())
         })
-        .await;
+        .await
+        .expect("open the database at boot");
         Self { db }
     }
 }
@@ -165,8 +168,12 @@ mod tests {
         let backend = SqliteBackend::connect("sqlite://:memory:").await;
         backend
             .db
-            .call(|conn| conn.execute_batch("DROP TABLE sections").expect("drop"))
-            .await;
+            .try_call(|conn| {
+                conn.execute_batch("DROP TABLE sections")
+                    .map_err(StorageError::new)
+            })
+            .await
+            .unwrap();
         let result = backend.sections().list().await;
         assert!(result.is_err());
     }
