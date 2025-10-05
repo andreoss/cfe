@@ -103,7 +103,8 @@ pub async fn react_to_topic_handler(
         kind,
         OffsetDateTime::now_utc(),
     )
-    .await;
+    .await
+    .map_err(|_| storage_unavailable())?;
     Ok(reactions_for(&state, Some(&current), target).await)
 }
 
@@ -115,7 +116,9 @@ pub async fn clear_topic_reaction_handler(
     let (target, author_id) = reaction_target(&state, id, None).await?;
     let repo = state.backend.reactions();
     let users = state.backend.users();
-    clear_reaction(&*repo, &*users, author_id, current.id(), target).await;
+    clear_reaction(&*repo, &*users, author_id, current.id(), target)
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(reactions_for(&state, Some(&current), target).await)
 }
 
@@ -148,7 +151,8 @@ pub async fn react_to_comment_handler(
         kind,
         OffsetDateTime::now_utc(),
     )
-    .await;
+    .await
+    .map_err(|_| storage_unavailable())?;
     Ok(reactions_for(&state, Some(&current), target).await)
 }
 
@@ -160,7 +164,9 @@ pub async fn clear_comment_reaction_handler(
     let (target, author_id) = reaction_target(&state, topic_id, Some(id)).await?;
     let repo = state.backend.reactions();
     let users = state.backend.users();
-    clear_reaction(&*repo, &*users, author_id, current.id(), target).await;
+    clear_reaction(&*repo, &*users, author_id, current.id(), target)
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok(reactions_for(&state, Some(&current), target).await)
 }
 

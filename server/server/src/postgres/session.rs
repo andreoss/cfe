@@ -1,4 +1,4 @@
-use app::SessionRepository;
+use app::{SessionRepository, StorageError, StorageResult};
 use domain::{Session, SessionId, SessionToken, UserId};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -32,7 +32,7 @@ fn to_session(row: Row) -> Session {
 
 #[async_trait::async_trait]
 impl SessionRepository for PgSessionRepository {
-    async fn save(&self, session: &Session) {
+    async fn save(&self, session: &Session) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO sessions (id, user_id, token, expires_at) VALUES ($1, $2, $3, $4)",
         )
@@ -42,42 +42,46 @@ impl SessionRepository for PgSessionRepository {
         .bind(session.expires_at())
         .execute(&self.pool)
         .await
-        .expect("insert session");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_token(&self, token: &SessionToken) -> Option<Session> {
-        sqlx::query_as::<_, Row>(
+    async fn find_by_token(&self, token: &SessionToken) -> StorageResult<Option<Session>> {
+        Ok(sqlx::query_as::<_, Row>(
             "SELECT id, user_id, token, expires_at FROM sessions WHERE token = $1",
         )
         .bind(token.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_token")
-        .map(to_session)
+        .map_err(StorageError::new)?
+        .map(to_session))
     }
 
-    async fn touch(&self, id: SessionId, new_expiry: OffsetDateTime) {
+    async fn touch(&self, id: SessionId, new_expiry: OffsetDateTime) -> StorageResult<()> {
         sqlx::query("UPDATE sessions SET expires_at = $1 WHERE id = $2")
             .bind(new_expiry)
             .bind(id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("touch session");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn delete(&self, id: SessionId) {
+    async fn delete(&self, id: SessionId) -> StorageResult<()> {
         sqlx::query("DELETE FROM sessions WHERE id = $1")
             .bind(id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete session");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn delete_for_user(&self, user_id: domain::UserId) {
+    async fn delete_for_user(&self, user_id: domain::UserId) -> StorageResult<()> {
         sqlx::query("DELETE FROM sessions WHERE user_id = $1")
             .bind(user_id.as_uuid())
             .execute(&self.pool)
             .await
-            .expect("delete sessions for user");
+            .map_err(StorageError::new)?;
+        Ok(())
     }
 }

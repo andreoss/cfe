@@ -40,66 +40,73 @@ impl FakeUserRepo {
 
 #[async_trait::async_trait]
 impl UserRepository for FakeUserRepo {
-    async fn find_by_username(&self, username: &Username) -> Option<User> {
-        self.users
+    async fn find_by_username(&self, username: &Username) -> StorageResult<Option<User>> {
+        Ok(self
+            .users
             .lock()
             .unwrap()
             .iter()
             .find(|u| u.username() == username)
-            .cloned()
+            .cloned())
     }
 
-    async fn find_by_email(&self, email: &Email) -> Option<User> {
-        self.users
+    async fn find_by_email(&self, email: &Email) -> StorageResult<Option<User>> {
+        Ok(self
+            .users
             .lock()
             .unwrap()
             .iter()
             .find(|u| u.email() == email)
-            .cloned()
+            .cloned())
     }
 
-    async fn find_by_id(&self, id: UserId) -> Option<User> {
-        self.users
+    async fn find_by_id(&self, id: UserId) -> StorageResult<Option<User>> {
+        Ok(self
+            .users
             .lock()
             .unwrap()
             .iter()
             .find(|u| u.id() == id)
-            .cloned()
+            .cloned())
     }
 
-    async fn save(&self, user: &User) {
+    async fn save(&self, user: &User) -> StorageResult<()> {
         self.users.lock().unwrap().push(user.clone());
+        Ok(())
     }
 
-    async fn update(&self, user: &User) {
+    async fn update(&self, user: &User) -> StorageResult<()> {
         let mut users = self.users.lock().unwrap();
         if let Some(existing) = users.iter_mut().find(|u| u.id() == user.id()) {
             *existing = user.clone();
         }
+        Ok(())
     }
 
-    async fn count(&self) -> u64 {
-        self.users.lock().unwrap().len() as u64
+    async fn count(&self) -> StorageResult<u64> {
+        Ok(self.users.lock().unwrap().len() as u64)
     }
 
-    async fn find_at_or_below_score(&self, score: i32) -> Vec<User> {
-        self.users
+    async fn find_at_or_below_score(&self, score: i32) -> StorageResult<Vec<User>> {
+        Ok(self
+            .users
             .lock()
             .unwrap()
             .iter()
             .filter(|u| u.score().value() <= score)
             .cloned()
-            .collect()
+            .collect())
     }
 
-    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> Vec<User> {
-        self.users
+    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> StorageResult<Vec<User>> {
+        Ok(self
+            .users
             .lock()
             .unwrap()
             .iter()
             .filter(|u| !u.is_confirmed() && u.registered_at() < cutoff)
             .cloned()
-            .collect()
+            .collect())
     }
 }
 
@@ -135,35 +142,65 @@ impl FakeSessionRepo {
 
 #[async_trait::async_trait]
 impl SessionRepository for FakeSessionRepo {
-    async fn save(&self, session: &Session) {
+    async fn save(&self, session: &Session) -> StorageResult<()> {
         self.sessions.lock().unwrap().push(session.clone());
+        Ok(())
     }
 
-    async fn find_by_token(&self, token: &SessionToken) -> Option<Session> {
-        self.sessions
+    async fn find_by_token(&self, token: &SessionToken) -> StorageResult<Option<Session>> {
+        Ok(self
+            .sessions
             .lock()
             .unwrap()
             .iter()
             .find(|s| s.token() == token)
-            .cloned()
+            .cloned())
     }
 
-    async fn touch(&self, id: SessionId, new_expiry: OffsetDateTime) {
+    async fn touch(&self, id: SessionId, new_expiry: OffsetDateTime) -> StorageResult<()> {
         let mut sessions = self.sessions.lock().unwrap();
         if let Some(session) = sessions.iter_mut().find(|s| s.id() == id) {
             *session = session.extended(new_expiry);
         }
+        Ok(())
     }
 
-    async fn delete(&self, id: SessionId) {
+    async fn delete(&self, id: SessionId) -> StorageResult<()> {
         self.sessions.lock().unwrap().retain(|s| s.id() != id);
+        Ok(())
     }
 
-    async fn delete_for_user(&self, user_id: UserId) {
+    async fn delete_for_user(&self, user_id: UserId) -> StorageResult<()> {
         self.sessions
             .lock()
             .unwrap()
             .retain(|s| s.user_id() != user_id);
+        Ok(())
+    }
+}
+
+pub struct FaultSessionRepo;
+
+#[async_trait::async_trait]
+impl SessionRepository for FaultSessionRepo {
+    async fn save(&self, _session: &Session) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn find_by_token(&self, _token: &SessionToken) -> StorageResult<Option<Session>> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn touch(&self, _id: SessionId, _new_expiry: OffsetDateTime) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete(&self, _id: SessionId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
+    }
+
+    async fn delete_for_user(&self, _user_id: UserId) -> StorageResult<()> {
+        Err(StorageError::new("away"))
     }
 }
 
@@ -1061,19 +1098,21 @@ impl FakeMailTokenRepo {
 
 #[async_trait::async_trait]
 impl MailTokenRepository for FakeMailTokenRepo {
-    async fn save(&self, token: &MailToken) {
+    async fn save(&self, token: &MailToken) -> StorageResult<()> {
         let mut all = self.tokens.lock().unwrap();
         all.retain(|t| t.id() != token.id());
         all.push(token.clone());
+        Ok(())
     }
 
-    async fn find_by_digest(&self, digest: &str) -> Option<MailToken> {
-        self.tokens
+    async fn find_by_digest(&self, digest: &str) -> StorageResult<Option<MailToken>> {
+        Ok(self
+            .tokens
             .lock()
             .unwrap()
             .iter()
             .find(|t| t.digest() == digest)
-            .cloned()
+            .cloned())
     }
 }
 

@@ -1,9 +1,10 @@
-use crate::ports::{EnforcementRepository, SessionRepository, UserRepository};
+use crate::ports::{EnforcementRepository, SessionRepository, StorageError, UserRepository};
 use domain::{Ban, Reason, Role, User, UserId, Warning, WarningId};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum EnforcementError {
+    Storage(StorageError),
     NotAuthorized,
     UserNotFound,
     NotYourself,
@@ -34,10 +35,14 @@ pub async fn ban_user(
     users
         .find_by_id(target_id)
         .await
+        .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     let ban = Ban::new(moderator.id(), reason, now, until);
     enforcement.save_ban(target_id, &ban).await;
-    sessions.delete_for_user(target_id).await;
+    sessions
+        .delete_for_user(target_id)
+        .await
+        .map_err(EnforcementError::Storage)?;
     Ok(ban)
 }
 
@@ -71,9 +76,13 @@ pub async fn promote_to_moderator(
     let target = users
         .find_by_id(target_id)
         .await
+        .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     let promoted = target.promoted_to_moderator();
-    users.update(&promoted).await;
+    users
+        .update(&promoted)
+        .await
+        .map_err(EnforcementError::Storage)?;
     Ok(promoted)
 }
 
@@ -87,9 +96,13 @@ pub async fn set_role(
     let target = users
         .find_by_id(target_id)
         .await
+        .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     let updated = target.with_role(role);
-    users.update(&updated).await;
+    users
+        .update(&updated)
+        .await
+        .map_err(EnforcementError::Storage)?;
     Ok(updated)
 }
 
@@ -109,6 +122,7 @@ pub async fn warn_user(
     users
         .find_by_id(target_id)
         .await
+        .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     let warning = Warning::new(id, target_id, moderator.id(), reason, now);
     enforcement.save_warning(&warning).await;
@@ -145,6 +159,7 @@ pub async fn ignore_user(
     users
         .find_by_id(target_id)
         .await
+        .map_err(EnforcementError::Storage)?
         .ok_or(EnforcementError::UserNotFound)?;
     enforcement.save_ignore(actor.id(), target_id).await;
     Ok(())
@@ -202,7 +217,7 @@ mod tests {
 
     async fn seeded() -> (FakeUserRepo, FakeSessionRepo, FakeEnforcementRepo) {
         let (users, sessions, enforcement) = repos();
-        users.save(&plain()).await;
+        users.save(&plain()).await.unwrap();
         (users, sessions, enforcement)
     }
 
@@ -216,7 +231,8 @@ mod tests {
                 SessionToken::parse(&"t".repeat(32)).unwrap(),
                 OffsetDateTime::UNIX_EPOCH,
             ))
-            .await;
+            .await
+            .unwrap();
         let ban = ban_user(
             &users,
             &sessions,
@@ -239,6 +255,7 @@ mod tests {
             sessions
                 .find_by_token(&SessionToken::parse(&"t".repeat(32)).unwrap())
                 .await
+                .unwrap()
                 .is_none()
         );
     }
@@ -392,6 +409,7 @@ mod tests {
                 .find_by_id(plain().id())
                 .await
                 .unwrap()
+                .unwrap()
                 .role()
                 .is_moderator()
         );
@@ -503,7 +521,7 @@ mod role_tests {
 
     async fn seeded() -> FakeUserRepo {
         let users = FakeUserRepo::with(keeper());
-        users.save(&reader()).await;
+        users.save(&reader()).await.unwrap();
         users
     }
 

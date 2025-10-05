@@ -1,8 +1,9 @@
-use crate::ports::{AvatarRepository, UserRepository};
+use crate::ports::{AvatarRepository, StorageError, UserRepository};
 use domain::{Avatar, Username};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum AvatarLookupError {
+    Storage(StorageError),
     UserNotFound,
     NoAvatar,
 }
@@ -27,6 +28,7 @@ pub async fn get_avatar(
     let user = users
         .find_by_username(username)
         .await
+        .map_err(AvatarLookupError::Storage)?
         .ok_or(AvatarLookupError::UserNotFound)?;
     avatars
         .find_by_user(user.id())
@@ -126,7 +128,7 @@ mod tests {
             "hash".to_owned(),
         );
         let users = FakeUserRepo::with(user());
-        users.save(&other).await;
+        users.save(&other).await.unwrap();
         let avatars = FakeAvatarRepo::new();
         set_avatar(&avatars, user().id(), png()).await;
         assert!(!has_avatar(&avatars, other.id()).await);

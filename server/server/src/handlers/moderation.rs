@@ -74,6 +74,7 @@ fn enforcement_error(e: EnforcementError) -> (StatusCode, Json<ErrorResponse>) {
         EnforcementError::NotAuthorized => error(StatusCode::FORBIDDEN, "moderator role required"),
         EnforcementError::UserNotFound => error(StatusCode::NOT_FOUND, "user not found"),
         EnforcementError::NotYourself => error(StatusCode::UNPROCESSABLE_ENTITY, "not yourself"),
+        EnforcementError::Storage(_) => storage_unavailable(),
     }
 }
 
@@ -87,6 +88,7 @@ async fn find_user_id(
     users
         .find_by_username(&parsed)
         .await
+        .map_err(|_| storage_unavailable())?
         .map(|u| u.id())
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "user not found"))
 }
@@ -237,8 +239,9 @@ pub async fn list_address_posts_handler(
     let mut responses = Vec::with_capacity(posts.len());
     for post in &posts {
         let username = match users.find_by_id(post.user_id()).await {
-            Some(user) => user.username().as_str().to_owned(),
-            None => "unknown".to_owned(),
+            Ok(Some(user)) => user.username().as_str().to_owned(),
+            Ok(None) => "unknown".to_owned(),
+            Err(_) => return Err(storage_unavailable()),
         };
         responses.push(AddressPostResponse {
             username,
@@ -289,7 +292,9 @@ pub struct MaintenanceResponse {
     pub dropped: usize,
 }
 
-pub async fn run_maintenance_now(state: &AppState) -> MaintenanceResponse {
+pub async fn run_maintenance_now(
+    state: &AppState,
+) -> Result<MaintenanceResponse, (StatusCode, Json<ErrorResponse>)> {
     let users = state.backend.users();
     let enforcement = state.backend.enforcement();
     let report = app::run_maintenance(
@@ -298,11 +303,12 @@ pub async fn run_maintenance_now(state: &AppState) -> MaintenanceResponse {
         state.maintenance,
         OffsetDateTime::now_utc(),
     )
-    .await;
-    MaintenanceResponse {
+    .await
+    .map_err(|_| storage_unavailable())?;
+    Ok(MaintenanceResponse {
         blocked: report.blocked,
         dropped: report.dropped,
-    }
+    })
 }
 
 pub async fn run_maintenance_handler(
@@ -312,7 +318,7 @@ pub async fn run_maintenance_handler(
     if !current.role().is_moderator() {
         return Err(error(StatusCode::FORBIDDEN, "moderator role required"));
     }
-    Ok(Json(run_maintenance_now(&state).await))
+    Ok(Json(run_maintenance_now(&state).await?))
 }
 
 pub async fn promote_handler(
@@ -497,6 +503,7 @@ pub async fn set_remark_handler(
     .map_err(|e| match e {
         RemarkError::SubjectNotFound => error(StatusCode::NOT_FOUND, "user not found"),
         RemarkError::NotYourself => error(StatusCode::UNPROCESSABLE_ENTITY, "not about yourself"),
+        RemarkError::Storage(_) => storage_unavailable(),
     })?;
     Ok(Json(RemarkResponse {
         text: Some(remark.text().as_str().to_owned()),
@@ -540,8 +547,9 @@ pub async fn list_remarks_handler(
     let mut responses = Vec::with_capacity(list.items.len());
     for remark in &list.items {
         let subject_username = match users.find_by_id(remark.subject_id()).await {
-            Some(user) => user.username().as_str().to_owned(),
-            None => "unknown".to_owned(),
+            Ok(Some(user)) => user.username().as_str().to_owned(),
+            Ok(None) => "unknown".to_owned(),
+            Err(_) => return Err(storage_unavailable()),
         };
         responses.push(RemarkListingResponse {
             subject_username,
@@ -573,12 +581,11 @@ async fn to_invitation_response(
     invitation: &domain::Invitation,
 ) -> Result<InvitationResponse, (StatusCode, Json<ErrorResponse>)> {
     let spent_by = match invitation.spent_by() {
-        Some(id) => state
-            .backend
-            .users()
-            .find_by_id(id)
-            .await
-            .map(|u| u.username().as_str().to_owned()),
+        Some(id) => match state.backend.users().find_by_id(id).await {
+            Ok(Some(user)) => Some(user.username().as_str().to_owned()),
+            Ok(None) => None,
+            Err(_) => return Err(storage_unavailable()),
+        },
         None => None,
     };
     Ok(InvitationResponse {

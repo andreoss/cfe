@@ -1,4 +1,4 @@
-use crate::ports::{NotificationRepository, UserRepository};
+use crate::ports::{NotificationRepository, StorageResult, UserRepository};
 use domain::{
     CommentId, Notification, NotificationId, NotificationKind, TopicId, UserId, mentioned_in,
 };
@@ -14,10 +14,10 @@ pub async fn notify_mentioned(
     already_told: &[UserId],
     mut next_id: impl FnMut() -> NotificationId,
     now: OffsetDateTime,
-) -> usize {
+) -> StorageResult<usize> {
     let mut told = 0;
     for name in mentioned_in(body) {
-        let Some(user) = users.find_by_username(&name).await else {
+        let Some(user) = users.find_by_username(&name).await? else {
             continue;
         };
         if user.id() == actor_id || already_told.contains(&user.id()) {
@@ -31,7 +31,7 @@ pub async fn notify_mentioned(
             .await;
         told += 1;
     }
-    told
+    Ok(told)
 }
 
 #[cfg(test)]
@@ -59,9 +59,9 @@ mod tests {
 
     async fn seeded() -> (FakeUserRepo, FakeNotificationRepo) {
         let users = FakeUserRepo::new();
-        users.save(&user(1, "alice_01")).await;
-        users.save(&user(2, "bob_02")).await;
-        users.save(&user(3, "carla_03")).await;
+        users.save(&user(1, "alice_01")).await.unwrap();
+        users.save(&user(2, "bob_02")).await.unwrap();
+        users.save(&user(3, "carla_03")).await.unwrap();
         (users, FakeNotificationRepo::new())
     }
 
@@ -94,7 +94,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 1);
         assert_eq!(told_to(&notifications, user(1, "alice_01").id()).await, 1);
     }
@@ -113,7 +114,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         let listed = notifications
             .list_by_recipient(user(1, "alice_01").id(), Page::first())
             .await;
@@ -134,7 +136,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 0);
     }
 
@@ -152,7 +155,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 1);
         assert_eq!(told_to(&notifications, user(1, "alice_01").id()).await, 0);
         assert_eq!(told_to(&notifications, user(2, "bob_02").id()).await, 1);
@@ -172,7 +176,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 1);
     }
 
@@ -190,7 +195,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 1);
     }
 
@@ -208,7 +214,8 @@ mod tests {
             ids(),
             OffsetDateTime::UNIX_EPOCH,
         )
-        .await;
+        .await
+        .unwrap();
         assert_eq!(told, 0);
     }
 }

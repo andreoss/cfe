@@ -1,4 +1,4 @@
-use crate::ports::{PasswordHasher, UserRepository};
+use crate::ports::{PasswordHasher, StorageError, UserRepository};
 use domain::{Email, User, UserId, Username};
 use time::OffsetDateTime;
 
@@ -21,6 +21,7 @@ impl Default for OperatorSettings {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum OperatorError {
+    Storage(StorageError),
     InvalidUsername,
     InvalidEmail,
 }
@@ -34,14 +35,22 @@ pub async fn ensure_operator(
 ) -> Result<Option<User>, OperatorError> {
     let username =
         Username::parse(&settings.username).map_err(|_| OperatorError::InvalidUsername)?;
-    if users.find_by_username(&username).await.is_some() {
+    if users
+        .find_by_username(&username)
+        .await
+        .map_err(OperatorError::Storage)?
+        .is_some()
+    {
         return Ok(None);
     }
     let email = Email::parse(&settings.email).map_err(|_| OperatorError::InvalidEmail)?;
     let operator = User::register(id, username, email, hasher.hash(&settings.password))
         .promoted_to_moderator()
         .confirmed(now);
-    users.save(&operator).await;
+    users
+        .save(&operator)
+        .await
+        .map_err(OperatorError::Storage)?;
     Ok(Some(operator))
 }
 
@@ -98,7 +107,7 @@ mod tests {
         let repo = FakeUserRepo::new();
         ensure(&repo, &settings()).await.unwrap();
         assert_eq!(ensure(&repo, &settings()).await, None);
-        assert_eq!(repo.count().await, 1);
+        assert_eq!(repo.count().await.unwrap(), 1);
     }
 
     #[tokio::test]
@@ -114,7 +123,7 @@ mod tests {
             .find_by_username(&Username::parse("admin").unwrap())
             .await
             .unwrap();
-        assert!(FakeHasher.verify("admin", stored.password_hash()));
+        assert!(FakeHasher.verify("admin", stored.unwrap().password_hash()));
     }
 
     #[tokio::test]
@@ -139,10 +148,10 @@ mod tests {
             Email::parse("someone@example.com").unwrap(),
             "hash".to_owned(),
         );
-        repo.save(&existing).await;
+        repo.save(&existing).await.unwrap();
         let operator = ensure(&repo, &settings()).await.unwrap();
         assert_eq!(operator.role(), Role::Moderator);
-        assert_eq!(repo.count().await, 2);
+        assert_eq!(repo.count().await.unwrap(), 2);
     }
 
     #[tokio::test]

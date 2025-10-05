@@ -178,7 +178,9 @@ async fn main() {
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                handlers::run_maintenance_now(&scheduled).await;
+                if handlers::run_maintenance_now(&scheduled).await.is_err() {
+                    eprintln!("maintenance round skipped: storage unavailable");
+                }
             }
         });
     }

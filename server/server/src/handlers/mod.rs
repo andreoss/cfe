@@ -291,7 +291,7 @@ pub enum ContentItemResponse {
     Comment(CommentResponse),
 }
 
-fn storage_unavailable() -> (StatusCode, Json<ErrorResponse>) {
+pub fn storage_unavailable() -> (StatusCode, Json<ErrorResponse>) {
     error(StatusCode::SERVICE_UNAVAILABLE, "storage unavailable")
 }
 
@@ -352,7 +352,7 @@ fn session_cookie(token: &SessionToken) -> Cookie<'static> {
         .build()
 }
 
-async fn start_session(state: &AppState, user_id: UserId) -> SessionToken {
+async fn start_session(state: &AppState, user_id: UserId) -> app::StorageResult<SessionToken> {
     let sessions = state.backend.sessions();
     let token = generate_token();
     let session = Session::new(
@@ -361,8 +361,8 @@ async fn start_session(state: &AppState, user_id: UserId) -> SessionToken {
         token.clone(),
         OffsetDateTime::now_utc() + Duration::days(30),
     );
-    create_session(&*sessions, session).await;
-    token
+    create_session(&*sessions, session).await?;
+    Ok(token)
 }
 
 fn abuse_error(e: AbuseError) -> (StatusCode, Json<ErrorResponse>) {
@@ -410,6 +410,7 @@ async fn topic_response(
     let author = users
         .find_by_id(topic.author_id())
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "author missing"))?;
     let created_at = topic
         .created_at()
@@ -462,6 +463,7 @@ async fn comment_response(
     let author = users
         .find_by_id(comment.author_id())
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "author missing"))?;
     let created_at = comment
         .created_at()
@@ -576,7 +578,7 @@ mod away_tests {
     use axum::Router;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
-    use axum::routing::get;
+    use axum::routing::{get, post};
     use domain::{Section, SectionId};
     use std::sync::Arc;
     use tower::ServiceExt;
@@ -912,6 +914,182 @@ mod away_tests {
             .body(Body::empty())
             .unwrap();
         let response = app.with_state(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    struct AwaySessions;
+
+    #[async_trait::async_trait]
+    impl app::SessionRepository for AwaySessions {
+        async fn save(&self, _session: &domain::Session) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn find_by_token(
+            &self,
+            _token: &domain::SessionToken,
+        ) -> app::StorageResult<Option<domain::Session>> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn touch(
+            &self,
+            _id: domain::SessionId,
+            _new_expiry: time::OffsetDateTime,
+        ) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete(&self, _id: domain::SessionId) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+
+        async fn delete_for_user(&self, _user_id: domain::UserId) -> app::StorageResult<()> {
+            Err(app::StorageError::new("away"))
+        }
+    }
+
+    struct AwaySessionsBackend {
+        inner: crate::sqlite::SqliteBackend,
+    }
+
+    impl crate::backend::Backend for AwaySessionsBackend {
+        fn sections(&self) -> Arc<dyn SectionRepository + Send + Sync> {
+            self.inner.sections()
+        }
+
+        fn users(&self) -> Arc<dyn app::UserRepository + Send + Sync> {
+            self.inner.users()
+        }
+
+        fn sessions(&self) -> Arc<dyn app::SessionRepository + Send + Sync> {
+            Arc::new(AwaySessions)
+        }
+
+        fn topics(&self) -> Arc<dyn app::TopicRepository + Send + Sync> {
+            self.inner.topics()
+        }
+
+        fn groups(&self) -> Arc<dyn app::GroupRepository + Send + Sync> {
+            self.inner.groups()
+        }
+
+        fn comments(&self) -> Arc<dyn app::CommentRepository + Send + Sync> {
+            self.inner.comments()
+        }
+
+        fn notifications(&self) -> Arc<dyn app::NotificationRepository + Send + Sync> {
+            self.inner.notifications()
+        }
+
+        fn bookmarks(&self) -> Arc<dyn app::BookmarkRepository + Send + Sync> {
+            self.inner.bookmarks()
+        }
+
+        fn reactions(&self) -> Arc<dyn app::ReactionRepository + Send + Sync> {
+            self.inner.reactions()
+        }
+
+        fn polls(&self) -> Arc<dyn app::PollRepository + Send + Sync> {
+            self.inner.polls()
+        }
+
+        fn avatars(&self) -> Arc<dyn app::AvatarRepository + Send + Sync> {
+            self.inner.avatars()
+        }
+
+        fn enforcement(&self) -> Arc<dyn app::EnforcementRepository + Send + Sync> {
+            self.inner.enforcement()
+        }
+
+        fn abuse(&self) -> Arc<dyn app::AbuseRepository + Send + Sync> {
+            self.inner.abuse()
+        }
+
+        fn reports(&self) -> Arc<dyn app::ReportRepository + Send + Sync> {
+            self.inner.reports()
+        }
+
+        fn watches(&self) -> Arc<dyn app::WatchRepository + Send + Sync> {
+            self.inner.watches()
+        }
+
+        fn remarks(&self) -> Arc<dyn app::RemarkRepository + Send + Sync> {
+            self.inner.remarks()
+        }
+
+        fn invitations(&self) -> Arc<dyn app::InvitationRepository + Send + Sync> {
+            self.inner.invitations()
+        }
+
+        fn versions(&self) -> Arc<dyn app::VersionRepository + Send + Sync> {
+            self.inner.versions()
+        }
+
+        fn tags(&self) -> Arc<dyn app::TagRepository + Send + Sync> {
+            self.inner.tags()
+        }
+
+        fn attachments(&self) -> Arc<dyn app::AttachmentRepository + Send + Sync> {
+            self.inner.attachments()
+        }
+
+        fn search(&self) -> Arc<dyn SearchRepository + Send + Sync> {
+            self.inner.search()
+        }
+
+        fn activity(&self) -> Arc<dyn app::ActivityRepository + Send + Sync> {
+            self.inner.activity()
+        }
+
+        fn mail_tokens(&self) -> Arc<dyn app::MailTokenRepository + Send + Sync> {
+            self.inner.mail_tokens()
+        }
+    }
+
+    async fn away_session_state() -> AppState {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        AppState {
+            backend: Arc::new(AwaySessionsBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+        }
+    }
+
+    fn session_request(uri: &str, method: axum::http::Method) -> Request<Body> {
+        Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("cookie", format!("{}={}", SESSION_COOKIE, "t".repeat(32)))
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_session_that_cannot_be_read_answers_503_instead_of_signing_out() {
+        let app = Router::new().route("/api/sign-out", post(sign_out_handler));
+        let response = app
+            .with_state(away_session_state().await)
+            .oneshot(session_request("/api/sign-out", axum::http::Method::POST))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_cannot_be_read_answers_503_for_the_signed_in_user() {
+        let app = Router::new().route("/api/me", get(me_handler));
+        let response = app
+            .with_state(away_session_state().await)
+            .oneshot(session_request("/api/me", axum::http::Method::GET))
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
     }
 }

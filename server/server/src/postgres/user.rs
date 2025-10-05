@@ -1,4 +1,4 @@
-use app::UserRepository;
+use app::{StorageError, StorageResult, UserRepository};
 use domain::{Bio, Email, Role, Score, User, UserId, Username};
 use sqlx::{FromRow, PgPool};
 use time::OffsetDateTime;
@@ -56,40 +56,40 @@ fn to_user(row: Row) -> User {
 
 #[async_trait::async_trait]
 impl UserRepository for PgUserRepository {
-    async fn find_by_username(&self, username: &Username) -> Option<User> {
-        sqlx::query_as::<_, Row>(
+    async fn find_by_username(&self, username: &Username) -> StorageResult<Option<User>> {
+        Ok(sqlx::query_as::<_, Row>(
             "SELECT id, username, email, password_hash, bio, role, deregistered_at, confirmed_at, score, created_at FROM users WHERE username = $1",
         )
         .bind(username.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_username")
-        .map(to_user)
+        .map_err(StorageError::new)?
+        .map(to_user))
     }
 
-    async fn find_by_email(&self, email: &Email) -> Option<User> {
-        sqlx::query_as::<_, Row>(
+    async fn find_by_email(&self, email: &Email) -> StorageResult<Option<User>> {
+        Ok(sqlx::query_as::<_, Row>(
             "SELECT id, username, email, password_hash, bio, role, deregistered_at, confirmed_at, score, created_at FROM users WHERE email = $1",
         )
         .bind(email.as_str())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_email")
-        .map(to_user)
+        .map_err(StorageError::new)?
+        .map(to_user))
     }
 
-    async fn find_by_id(&self, id: UserId) -> Option<User> {
-        sqlx::query_as::<_, Row>(
+    async fn find_by_id(&self, id: UserId) -> StorageResult<Option<User>> {
+        Ok(sqlx::query_as::<_, Row>(
             "SELECT id, username, email, password_hash, bio, role, deregistered_at, confirmed_at, score, created_at FROM users WHERE id = $1",
         )
         .bind(id.as_uuid())
         .fetch_optional(&self.pool)
         .await
-        .expect("query find_by_id")
-        .map(to_user)
+        .map_err(StorageError::new)?
+        .map(to_user))
     }
 
-    async fn save(&self, user: &User) {
+    async fn save(&self, user: &User) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO users (id, username, email, password_hash, role, score) \
              VALUES ($1, $2, $3, $4, $5, $6)",
@@ -102,10 +102,11 @@ impl UserRepository for PgUserRepository {
         .bind(user.score().value())
         .execute(&self.pool)
         .await
-        .expect("insert user");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn update(&self, user: &User) {
+    async fn update(&self, user: &User) -> StorageResult<()> {
         sqlx::query(
             "UPDATE users SET username = $2, email = $3, password_hash = $4, bio = $5, \
              role = $6, deregistered_at = $7, confirmed_at = $8, score = $9 WHERE id = $1",
@@ -121,40 +122,41 @@ impl UserRepository for PgUserRepository {
         .bind(user.score().value())
         .execute(&self.pool)
         .await
-        .expect("update user");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn count(&self) -> u64 {
+    async fn count(&self) -> StorageResult<u64> {
         let (count,): (i64,) = sqlx::query_as("SELECT count(*) FROM users")
             .fetch_one(&self.pool)
             .await
-            .expect("query count users");
-        count as u64
+            .map_err(StorageError::new)?;
+        Ok(count as u64)
     }
 
-    async fn find_at_or_below_score(&self, score: i32) -> Vec<User> {
-        sqlx::query_as::<_, Row>(
+    async fn find_at_or_below_score(&self, score: i32) -> StorageResult<Vec<User>> {
+        Ok(sqlx::query_as::<_, Row>(
             "SELECT id, username, email, password_hash, bio, role, deregistered_at, confirmed_at, score, created_at FROM users WHERE score <= $1",
         )
         .bind(score)
         .fetch_all(&self.pool)
         .await
-        .expect("query users at or below score")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_user)
-        .collect()
+        .collect())
     }
 
-    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> Vec<User> {
-        sqlx::query_as::<_, Row>(
+    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> StorageResult<Vec<User>> {
+        Ok(sqlx::query_as::<_, Row>(
             "SELECT id, username, email, password_hash, bio, role, deregistered_at, confirmed_at, score, created_at FROM users WHERE confirmed_at IS NULL AND created_at < $1",
         )
         .bind(cutoff)
         .fetch_all(&self.pool)
         .await
-        .expect("query unconfirmed users before cutoff")
+        .map_err(StorageError::new)?
         .into_iter()
         .map(to_user)
-        .collect()
+        .collect())
     }
 }

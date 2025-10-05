@@ -230,8 +230,9 @@ async fn version_responses(
     let mut out = Vec::with_capacity(versions.len());
     for version in &versions {
         let editor = match users.find_by_id(version.editor_id()).await {
-            Some(user) => user.username().as_str().to_owned(),
-            None => "unknown".to_owned(),
+            Ok(Some(user)) => user.username().as_str().to_owned(),
+            Ok(None) => "unknown".to_owned(),
+            Err(_) => return Err(storage_unavailable()),
         };
         out.push(VersionResponse {
             id: version.id().as_uuid().to_string(),

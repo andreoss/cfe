@@ -36,6 +36,7 @@ async fn report_response(
     let users = state.backend.users();
     let reporter = reporter_of(&*users, report.reporter_id())
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "reporter missing"))?;
     let created_at = report
         .created_at()

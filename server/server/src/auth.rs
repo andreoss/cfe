@@ -1,5 +1,5 @@
-use crate::handlers::{AppState, ErrorResponse};
-use app::{active_ban, current_user as resolve_current_user};
+use crate::handlers::{AppState, ErrorResponse, storage_unavailable};
+use app::{StorageError, active_ban, current_user as resolve_current_user};
 use axum::Json;
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::StatusCode;
@@ -24,18 +24,24 @@ fn unauthorized(message: &str) -> (StatusCode, Json<ErrorResponse>) {
     )
 }
 
-async fn resolve(parts: &Parts, state: &AppState) -> Option<User> {
+async fn resolve(parts: &Parts, state: &AppState) -> Result<Option<User>, StorageError> {
     let jar = CookieJar::from_headers(&parts.headers);
-    let token_str = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned())?;
-    let token = SessionToken::parse(&token_str).ok()?;
+    let Some(token_str) = jar.get(SESSION_COOKIE).map(|c| c.value().to_owned()) else {
+        return Ok(None);
+    };
+    let Ok(token) = SessionToken::parse(&token_str) else {
+        return Ok(None);
+    };
     let sessions = state.backend.sessions();
     let users = state.backend.users();
     let now = OffsetDateTime::now_utc();
-    let user = resolve_current_user(&*sessions, &*users, &token, now).await?;
+    let Some(user) = resolve_current_user(&*sessions, &*users, &token, now).await? else {
+        return Ok(None);
+    };
     let enforcement = state.backend.enforcement();
     match active_ban(&*enforcement, user.id(), now).await {
-        Some(_) => None,
-        None => Some(user),
+        Some(_) => Ok(None),
+        None => Ok(Some(user)),
     }
 }
 
@@ -46,21 +52,25 @@ impl FromRequestParts<AppState> for CurrentUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        resolve(parts, state)
-            .await
-            .map(CurrentUser)
-            .ok_or_else(|| unauthorized("missing session"))
+        match resolve(parts, state).await {
+            Ok(Some(user)) => Ok(CurrentUser(user)),
+            Ok(None) => Err(unauthorized("missing session")),
+            Err(_) => Err(storage_unavailable()),
+        }
     }
 }
 
 impl FromRequestParts<AppState> for OptionalUser {
-    type Rejection = std::convert::Infallible;
+    type Rejection = (StatusCode, Json<ErrorResponse>);
 
     async fn from_request_parts(
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        Ok(OptionalUser(resolve(parts, state).await))
+        match resolve(parts, state).await {
+            Ok(user) => Ok(OptionalUser(user)),
+            Err(_) => Err(storage_unavailable()),
+        }
     }
 }
 

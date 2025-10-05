@@ -63,6 +63,7 @@ pub async fn register_handler(
             return Err(match e {
                 RegisterError::UsernameTaken => error(StatusCode::CONFLICT, "username taken"),
                 RegisterError::EmailTaken => error(StatusCode::CONFLICT, "email taken"),
+                RegisterError::Storage(_) => storage_unavailable(),
             });
         }
     };
@@ -79,8 +80,11 @@ pub async fn register_handler(
         crate::mail::generate_secret(),
         OffsetDateTime::now_utc(),
     )
-    .await;
-    let token = start_session(&state, user.id()).await;
+    .await
+    .map_err(|_| storage_unavailable())?;
+    let token = start_session(&state, user.id())
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok((jar.add(session_cookie(&token)), to_response(&user)))
 }
 
@@ -113,6 +117,7 @@ pub async fn sign_in_handler(
                 SignInError::WrongPassword => {
                     error(StatusCode::UNAUTHORIZED, "invalid credentials")
                 }
+                SignInError::Storage(_) => storage_unavailable(),
             });
         }
     };
@@ -124,37 +129,52 @@ pub async fn sign_in_handler(
             &format!("account suspended: {}", ban.reason().as_str()),
         ));
     }
-    let token = start_session(&state, user.id()).await;
+    let token = start_session(&state, user.id())
+        .await
+        .map_err(|_| storage_unavailable())?;
     if let Some(addr) = &ip {
         notice_of_new_network(&*abuse, &*state.mailer, &user, addr, now).await;
     }
     Ok((jar.add(session_cookie(&token)), to_response(&user)))
 }
 
-pub async fn me_handler(OptionalUser(user): OptionalUser) -> Json<Option<UserResponse>> {
-    Json(user.map(|who| to_response(&who).0))
+pub async fn me_handler(
+    OptionalUser(user): OptionalUser,
+) -> Result<Json<Option<UserResponse>>, (StatusCode, Json<ErrorResponse>)> {
+    Ok(Json(user.map(|who| to_response(&who).0)))
 }
 
-pub async fn sign_out_handler(State(state): State<AppState>, jar: CookieJar) -> CookieJar {
+pub async fn sign_out_handler(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<CookieJar, (StatusCode, Json<ErrorResponse>)> {
     if let Some(cookie) = jar.get(SESSION_COOKIE)
         && let Ok(token) = SessionToken::parse(cookie.value())
     {
         let sessions = state.backend.sessions();
-        if let Some(session) = sessions.find_by_token(&token).await {
-            end_session(&*sessions, session.id()).await;
+        if let Some(session) = sessions
+            .find_by_token(&token)
+            .await
+            .map_err(|_| storage_unavailable())?
+        {
+            end_session(&*sessions, session.id())
+                .await
+                .map_err(|_| storage_unavailable())?;
         }
     }
     let removal = Cookie::build((SESSION_COOKIE, "")).path("/").build();
-    jar.remove(removal)
+    Ok(jar.remove(removal))
 }
 
 pub async fn end_all_sessions_handler(
     State(state): State<AppState>,
     CurrentUser(current): CurrentUser,
-) -> StatusCode {
+) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     let sessions = state.backend.sessions();
-    end_every_session(&*sessions, &current).await;
-    StatusCode::NO_CONTENT
+    end_every_session(&*sessions, &current)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn get_profile_handler(
@@ -167,6 +187,7 @@ pub async fn get_profile_handler(
     let user = repo
         .find_by_username(&username)
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "user not found"))?;
     Ok(to_profile_response(&user))
 }
@@ -183,6 +204,7 @@ pub async fn update_bio_handler(
         .await
         .map_err(|e| match e {
             UpdateBioError::NotFound => error(StatusCode::NOT_FOUND, "user not found"),
+            UpdateBioError::Storage(_) => storage_unavailable(),
         })?;
     Ok(to_profile_response(&updated))
 }

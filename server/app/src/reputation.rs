@@ -1,15 +1,19 @@
-use crate::ports::UserRepository;
+use crate::ports::{StorageResult, UserRepository};
 use domain::{Penalty, ReactionKind, UserId, for_reaction};
 
-async fn adjust(users: &(impl UserRepository + ?Sized), author_id: UserId, delta: i32) {
+async fn adjust(
+    users: &(impl UserRepository + ?Sized),
+    author_id: UserId,
+    delta: i32,
+) -> StorageResult<()> {
     if delta == 0 {
-        return;
+        return Ok(());
     }
-    let Some(author) = users.find_by_id(author_id).await else {
-        return;
+    let Some(author) = users.find_by_id(author_id).await? else {
+        return Ok(());
     };
     let adjusted = author.with_score(author.score().changed(delta));
-    users.update(&adjusted).await;
+    users.update(&adjusted).await
 }
 
 pub async fn apply_reaction(
@@ -18,29 +22,29 @@ pub async fn apply_reaction(
     actor_id: UserId,
     previous: Option<ReactionKind>,
     next: Option<ReactionKind>,
-) {
+) -> StorageResult<()> {
     if author_id == actor_id {
-        return;
+        return Ok(());
     }
     let removed = previous.map(for_reaction).unwrap_or(0);
     let added = next.map(for_reaction).unwrap_or(0);
-    adjust(users, author_id, added - removed).await;
+    adjust(users, author_id, added - removed).await
 }
 
 pub async fn give_back(
     users: &(impl UserRepository + ?Sized),
     author_id: UserId,
     penalty: Penalty,
-) {
-    adjust(users, author_id, -penalty.value()).await;
+) -> StorageResult<()> {
+    adjust(users, author_id, -penalty.value()).await
 }
 
 pub async fn apply_deletion(
     users: &(impl UserRepository + ?Sized),
     author_id: UserId,
     penalty: Penalty,
-) {
-    adjust(users, author_id, penalty.value()).await;
+) -> StorageResult<()> {
+    adjust(users, author_id, penalty.value()).await
 }
 
 #[cfg(test)]
@@ -73,7 +77,8 @@ mod tests {
                 Score::initial(),
                 OffsetDateTime::UNIX_EPOCH,
             ))
-            .await;
+            .await
+            .unwrap();
         users
     }
 
@@ -81,6 +86,7 @@ mod tests {
         users
             .find_by_id(author_id())
             .await
+            .expect("the author")
             .expect("the author")
             .score()
             .value()
@@ -96,7 +102,9 @@ mod tests {
             None,
             Some(ReactionKind::Like),
         )
-        .await;
+        .await
+        .unwrap();
+
         assert_eq!(score_of(&users).await, 1);
     }
 
@@ -110,7 +118,9 @@ mod tests {
             None,
             Some(ReactionKind::Thanks),
         )
-        .await;
+        .await
+        .unwrap();
+
         apply_reaction(
             &users,
             author_id(),
@@ -118,7 +128,9 @@ mod tests {
             Some(ReactionKind::Thanks),
             Some(ReactionKind::Disagree),
         )
-        .await;
+        .await
+        .unwrap();
+
         assert_eq!(score_of(&users).await, -1);
     }
 
@@ -132,7 +144,9 @@ mod tests {
             None,
             Some(ReactionKind::Agree),
         )
-        .await;
+        .await
+        .unwrap();
+
         apply_reaction(
             &users,
             author_id(),
@@ -140,7 +154,9 @@ mod tests {
             Some(ReactionKind::Agree),
             None,
         )
-        .await;
+        .await
+        .unwrap();
+
         assert_eq!(score_of(&users).await, 0);
     }
 
@@ -154,21 +170,27 @@ mod tests {
             None,
             Some(ReactionKind::Thanks),
         )
-        .await;
+        .await
+        .unwrap();
+
         assert_eq!(score_of(&users).await, 0);
     }
 
     #[tokio::test]
     async fn a_deletion_costs_the_author() {
         let users = repo_with_author().await;
-        apply_deletion(&users, author_id(), Penalty::default()).await;
+        apply_deletion(&users, author_id(), Penalty::default())
+            .await
+            .unwrap();
         assert_eq!(score_of(&users).await, for_deletion());
     }
 
     #[tokio::test]
     async fn an_unknown_author_is_ignored() {
         let users = repo_with_author().await;
-        apply_deletion(&users, actor_id(), Penalty::default()).await;
+        apply_deletion(&users, actor_id(), Penalty::default())
+            .await
+            .unwrap();
         assert_eq!(score_of(&users).await, 0);
     }
 
@@ -176,7 +198,9 @@ mod tests {
     async fn the_floor_holds_under_repeated_deletions() {
         let users = repo_with_author().await;
         for _ in 0..100 {
-            apply_deletion(&users, author_id(), Penalty::default()).await;
+            apply_deletion(&users, author_id(), Penalty::default())
+                .await
+                .unwrap();
         }
         assert_eq!(score_of(&users).await, domain::SCORE_MIN);
     }

@@ -1,6 +1,7 @@
 use crate::paging::Paged;
 use crate::ports::{
-    CommentRepository, ReportRepository, StorageError, TopicRepository, UserRepository,
+    CommentRepository, ReportRepository, StorageError, StorageResult, TopicRepository,
+    UserRepository,
 };
 use domain::{
     CommentId, Page, Reason, Report, ReportId, ReportKind, ReportTarget, TopicId, User, UserId,
@@ -111,7 +112,7 @@ pub async fn count_open_for_topic(
 pub async fn reporter_of(
     users: &(impl UserRepository + ?Sized),
     reporter_id: UserId,
-) -> Option<User> {
+) -> StorageResult<Option<User>> {
     users.find_by_id(reporter_id).await
 }
 

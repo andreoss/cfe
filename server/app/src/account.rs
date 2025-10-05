@@ -1,9 +1,12 @@
-use crate::ports::{PasswordHasher, SessionRepository, UserRepository};
+use crate::ports::{
+    PasswordHasher, SessionRepository, StorageError, StorageResult, UserRepository,
+};
 use domain::{Password, User};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ChangePasswordError {
+    Storage(StorageError),
     WrongPassword,
 }
 
@@ -19,8 +22,14 @@ pub async fn change_password(
         return Err(ChangePasswordError::WrongPassword);
     }
     let updated = user.with_password_hash(hasher.hash(new.as_str()));
-    users.update(&updated).await;
-    sessions.delete_for_user(updated.id()).await;
+    users
+        .update(&updated)
+        .await
+        .map_err(ChangePasswordError::Storage)?;
+    sessions
+        .delete_for_user(updated.id())
+        .await
+        .map_err(ChangePasswordError::Storage)?;
     Ok(updated)
 }
 
@@ -29,11 +38,11 @@ pub async fn deregister(
     sessions: &(impl SessionRepository + ?Sized),
     user: &User,
     now: OffsetDateTime,
-) -> User {
+) -> StorageResult<User> {
     let gone = user.deregistered(now);
-    users.update(&gone).await;
-    sessions.delete_for_user(gone.id()).await;
-    gone
+    users.update(&gone).await?;
+    sessions.delete_for_user(gone.id()).await?;
+    Ok(gone)
 }
 
 #[cfg(test)]
@@ -76,7 +85,12 @@ mod tests {
         .unwrap();
         assert_eq!(updated.password_hash(), "hashed:newpassword");
         assert_eq!(
-            users.find_by_id(user().id()).await.unwrap().password_hash(),
+            users
+                .find_by_id(user().id())
+                .await
+                .unwrap()
+                .unwrap()
+                .password_hash(),
             "hashed:newpassword"
         );
     }
@@ -96,7 +110,12 @@ mod tests {
         .await;
         assert_eq!(result, Err(ChangePasswordError::WrongPassword));
         assert_eq!(
-            users.find_by_id(user().id()).await.unwrap().password_hash(),
+            users
+                .find_by_id(user().id())
+                .await
+                .unwrap()
+                .unwrap()
+                .password_hash(),
             "hashed:correcthorse"
         );
     }
@@ -119,6 +138,7 @@ mod tests {
             sessions
                 .find_by_token(session_for(&user()).token())
                 .await
+                .unwrap()
                 .is_none()
         );
     }
@@ -127,13 +147,23 @@ mod tests {
     async fn deregistering_marks_the_account_and_ends_its_sessions() {
         let users = FakeUserRepo::with(user());
         let sessions = FakeSessionRepo::with(session_for(&user()));
-        let gone = deregister(&users, &sessions, &user(), OffsetDateTime::UNIX_EPOCH).await;
+        let gone = deregister(&users, &sessions, &user(), OffsetDateTime::UNIX_EPOCH)
+            .await
+            .unwrap();
         assert!(!gone.is_active());
-        assert!(!users.find_by_id(user().id()).await.unwrap().is_active());
+        assert!(
+            !users
+                .find_by_id(user().id())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_active()
+        );
         assert!(
             sessions
                 .find_by_token(session_for(&user()).token())
                 .await
+                .unwrap()
                 .is_none()
         );
     }
@@ -142,7 +172,9 @@ mod tests {
     async fn a_deregistered_account_keeps_its_username() {
         let users = FakeUserRepo::with(user());
         let sessions = FakeSessionRepo::new();
-        let gone = deregister(&users, &sessions, &user(), OffsetDateTime::UNIX_EPOCH).await;
+        let gone = deregister(&users, &sessions, &user(), OffsetDateTime::UNIX_EPOCH)
+            .await
+            .unwrap();
         assert_eq!(gone.username(), user().username());
     }
 }

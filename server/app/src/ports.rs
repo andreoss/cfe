@@ -10,14 +10,14 @@ use time::OffsetDateTime;
 
 #[async_trait::async_trait]
 pub trait UserRepository {
-    async fn find_by_username(&self, username: &Username) -> Option<User>;
-    async fn find_by_email(&self, email: &Email) -> Option<User>;
-    async fn find_by_id(&self, id: UserId) -> Option<User>;
-    async fn save(&self, user: &User);
-    async fn update(&self, user: &User);
-    async fn count(&self) -> u64;
-    async fn find_at_or_below_score(&self, score: i32) -> Vec<User>;
-    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> Vec<User>;
+    async fn find_by_username(&self, username: &Username) -> StorageResult<Option<User>>;
+    async fn find_by_email(&self, email: &Email) -> StorageResult<Option<User>>;
+    async fn find_by_id(&self, id: UserId) -> StorageResult<Option<User>>;
+    async fn save(&self, user: &User) -> StorageResult<()>;
+    async fn update(&self, user: &User) -> StorageResult<()>;
+    async fn count(&self) -> StorageResult<u64>;
+    async fn find_at_or_below_score(&self, score: i32) -> StorageResult<Vec<User>>;
+    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> StorageResult<Vec<User>>;
 }
 
 pub trait PasswordHasher {
@@ -27,11 +27,11 @@ pub trait PasswordHasher {
 
 #[async_trait::async_trait]
 pub trait SessionRepository {
-    async fn save(&self, session: &Session);
-    async fn find_by_token(&self, token: &SessionToken) -> Option<Session>;
-    async fn touch(&self, id: SessionId, new_expiry: OffsetDateTime);
-    async fn delete(&self, id: SessionId);
-    async fn delete_for_user(&self, user_id: UserId);
+    async fn save(&self, session: &Session) -> StorageResult<()>;
+    async fn find_by_token(&self, token: &SessionToken) -> StorageResult<Option<Session>>;
+    async fn touch(&self, id: SessionId, new_expiry: OffsetDateTime) -> StorageResult<()>;
+    async fn delete(&self, id: SessionId) -> StorageResult<()>;
+    async fn delete_for_user(&self, user_id: UserId) -> StorageResult<()>;
 }
 
 #[async_trait::async_trait]
@@ -231,8 +231,8 @@ pub trait TokenDigest {
 
 #[async_trait::async_trait]
 pub trait MailTokenRepository {
-    async fn save(&self, token: &MailToken);
-    async fn find_by_digest(&self, digest: &str) -> Option<MailToken>;
+    async fn save(&self, token: &MailToken) -> StorageResult<()>;
+    async fn find_by_digest(&self, digest: &str) -> StorageResult<Option<MailToken>>;
 }
 
 #[async_trait::async_trait]

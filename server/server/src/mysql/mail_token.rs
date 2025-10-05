@@ -1,4 +1,4 @@
-use app::MailTokenRepository;
+use app::{MailTokenRepository, StorageError, StorageResult};
 use domain::{MailToken, MailTokenId, TokenPurpose, UserId};
 use sqlx::{FromRow, MySqlPool};
 use time::OffsetDateTime;
@@ -40,7 +40,7 @@ fn to_token(row: MailTokenRow) -> MailToken {
 
 #[async_trait::async_trait]
 impl MailTokenRepository for MySqlMailTokenRepository {
-    async fn save(&self, token: &MailToken) {
+    async fn save(&self, token: &MailToken) -> StorageResult<()> {
         sqlx::query(
             "INSERT INTO mail_tokens \
              (id, user_id, purpose, digest, payload, expires_at, redeemed_at) \
@@ -56,17 +56,18 @@ impl MailTokenRepository for MySqlMailTokenRepository {
         .bind(token.redeemed_at())
         .execute(&self.pool)
         .await
-        .expect("insert mail token");
+        .map_err(StorageError::new)?;
+        Ok(())
     }
 
-    async fn find_by_digest(&self, digest: &str) -> Option<MailToken> {
-        sqlx::query_as::<_, MailTokenRow>(&format!(
+    async fn find_by_digest(&self, digest: &str) -> StorageResult<Option<MailToken>> {
+        Ok(sqlx::query_as::<_, MailTokenRow>(&format!(
             "SELECT {SELECT_COLUMNS} FROM mail_tokens WHERE digest = ?"
         ))
         .bind(digest)
         .fetch_optional(&self.pool)
         .await
-        .expect("query mail token")
-        .map(to_token)
+        .map_err(StorageError::new)?
+        .map(to_token))
     }
 }

@@ -24,7 +24,7 @@ pub struct ConfirmRequest {
 pub async fn request_reset_handler(
     State(state): State<AppState>,
     Json(body): Json<ResetRequest>,
-) -> StatusCode {
+) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
     if let Ok(address) = Email::parse(&body.email) {
         let users = state.backend.users();
         let tokens = state.backend.mail_tokens();
@@ -38,9 +38,10 @@ pub async fn request_reset_handler(
             crate::mail::generate_secret(),
             OffsetDateTime::now_utc(),
         )
-        .await;
+        .await
+        .map_err(|_| storage_unavailable())?;
     }
-    StatusCode::ACCEPTED
+    Ok(StatusCode::ACCEPTED)
 }
 
 pub async fn reset_password_handler(
@@ -90,6 +91,7 @@ pub async fn request_email_change_handler(
     .await
     .map_err(|e| match e {
         ChangeEmailError::AddressTaken => error(StatusCode::CONFLICT, "address taken"),
+        ChangeEmailError::Storage(_) => storage_unavailable(),
     })?;
     Ok(StatusCode::ACCEPTED)
 }
@@ -159,8 +161,11 @@ pub async fn change_password_handler(
         ChangePasswordError::WrongPassword => {
             error(StatusCode::UNAUTHORIZED, "wrong current password")
         }
+        ChangePasswordError::Storage(_) => storage_unavailable(),
     })?;
-    let token = start_session(&state, updated.id()).await;
+    let token = start_session(&state, updated.id())
+        .await
+        .map_err(|_| storage_unavailable())?;
     Ok((jar.add(session_cookie(&token)), to_response(&updated)))
 }
 
@@ -168,13 +173,15 @@ pub async fn deregister_handler(
     State(state): State<AppState>,
     jar: CookieJar,
     CurrentUser(current): CurrentUser,
-) -> (CookieJar, Json<UserResponse>) {
+) -> Result<(CookieJar, Json<UserResponse>), (StatusCode, Json<ErrorResponse>)> {
     let users = state.backend.users();
     let sessions = state.backend.sessions();
     let avatars = state.backend.avatars();
     clear_avatar(&*avatars, current.id()).await;
-    let gone = deregister(&*users, &*sessions, &current, OffsetDateTime::now_utc()).await;
-    (jar.remove(Cookie::from(SESSION_COOKIE)), to_response(&gone))
+    let gone = deregister(&*users, &*sessions, &current, OffsetDateTime::now_utc())
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok((jar.remove(Cookie::from(SESSION_COOKIE)), to_response(&gone)))
 }
 
 #[derive(Deserialize)]

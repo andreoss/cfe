@@ -1,10 +1,11 @@
 use crate::paging::Paged;
-use crate::ports::{RemarkRepository, UserRepository};
+use crate::ports::{RemarkRepository, StorageError, UserRepository};
 use domain::{Page, Remark, RemarkText, User, UserId};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RemarkError {
+    Storage(StorageError),
     SubjectNotFound,
     NotYourself,
 }
@@ -23,6 +24,7 @@ pub async fn set_remark(
     users
         .find_by_id(subject_id)
         .await
+        .map_err(RemarkError::Storage)?
         .ok_or(RemarkError::SubjectNotFound)?;
     let remark = Remark::new(author.id(), subject_id, text, now);
     remarks.save(&remark).await;
@@ -81,8 +83,8 @@ mod tests {
         let users = FakeUserRepo::new();
         let author = user(1, "author_01");
         let subject = user(2, "subject_01");
-        users.save(&author).await;
-        users.save(&subject).await;
+        users.save(&author).await.unwrap();
+        users.save(&subject).await.unwrap();
         (FakeRemarkRepo::new(), users, author, subject)
     }
 
@@ -208,7 +210,7 @@ mod tests {
     async fn each_reader_keeps_their_own_notes() {
         let (remarks, users, author, subject) = seeded().await;
         let other = user(3, "other_01");
-        users.save(&other).await;
+        users.save(&other).await.unwrap();
         set_remark(
             &remarks,
             &users,

@@ -1,10 +1,13 @@
-use crate::ports::{SessionRepository, UserRepository};
+use crate::ports::{SessionRepository, StorageResult, UserRepository};
 use domain::{Session, SessionId, SessionToken, User};
 use time::OffsetDateTime;
 
-pub async fn create_session(repo: &(impl SessionRepository + ?Sized), session: Session) -> Session {
-    repo.save(&session).await;
-    session
+pub async fn create_session(
+    repo: &(impl SessionRepository + ?Sized),
+    session: Session,
+) -> StorageResult<Session> {
+    repo.save(&session).await?;
+    Ok(session)
 }
 
 pub async fn current_user(
@@ -12,33 +15,38 @@ pub async fn current_user(
     users: &(impl UserRepository + ?Sized),
     token: &SessionToken,
     now: OffsetDateTime,
-) -> Option<User> {
-    let session = sessions.find_by_token(token).await?;
+) -> StorageResult<Option<User>> {
+    let Some(session) = sessions.find_by_token(token).await? else {
+        return Ok(None);
+    };
     if !session.is_valid_at(now) {
-        return None;
+        return Ok(None);
     }
-    users
+    Ok(users
         .find_by_id(session.user_id())
-        .await
-        .filter(|u| u.is_active())
+        .await?
+        .filter(|u| u.is_active()))
 }
 
 pub async fn touch_session(
     repo: &(impl SessionRepository + ?Sized),
     id: SessionId,
     new_expiry: OffsetDateTime,
-) {
-    repo.touch(id, new_expiry).await;
+) -> StorageResult<()> {
+    repo.touch(id, new_expiry).await
 }
 
-pub async fn sign_out(repo: &(impl SessionRepository + ?Sized), id: SessionId) {
-    repo.delete(id).await;
+pub async fn sign_out(
+    repo: &(impl SessionRepository + ?Sized),
+    id: SessionId,
+) -> StorageResult<()> {
+    repo.delete(id).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{FakeSessionRepo, FakeUserRepo};
+    use crate::test_support::{FakeSessionRepo, FakeUserRepo, FaultSessionRepo};
     use domain::{Email, SessionId as DomainSessionId, UserId, Username};
     use time::Duration;
 
@@ -60,7 +68,9 @@ mod tests {
         let sessions = FakeSessionRepo::new();
         let users = FakeUserRepo::with(user());
         let now = OffsetDateTime::UNIX_EPOCH;
-        let result = current_user(&sessions, &users, &token(), now).await;
+        let result = current_user(&sessions, &users, &token(), now)
+            .await
+            .unwrap();
         assert!(result.is_none());
     }
 
@@ -75,7 +85,9 @@ mod tests {
         );
         let sessions = FakeSessionRepo::with(session);
         let users = FakeUserRepo::with(user());
-        let result = current_user(&sessions, &users, &token(), now).await;
+        let result = current_user(&sessions, &users, &token(), now)
+            .await
+            .unwrap();
         assert!(result.is_none());
     }
 
@@ -93,7 +105,7 @@ mod tests {
         let result = current_user(&sessions, &users, &token(), now)
             .await
             .unwrap();
-        assert_eq!(result.username(), user().username());
+        assert_eq!(result.unwrap().username(), user().username());
     }
 
     #[tokio::test]
@@ -110,7 +122,20 @@ mod tests {
         assert!(
             current_user(&sessions, &users, &token(), now)
                 .await
+                .unwrap()
                 .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_session_that_cannot_be_read_is_not_a_sign_out() {
+        let sessions = FaultSessionRepo;
+        let users = FakeUserRepo::with(user());
+        let now = OffsetDateTime::UNIX_EPOCH;
+        assert!(
+            current_user(&sessions, &users, &token(), now)
+                .await
+                .is_err()
         );
     }
 
@@ -125,7 +150,7 @@ mod tests {
             now + Duration::days(1),
         );
         let sessions = FakeSessionRepo::with(session);
-        sign_out(&sessions, id).await;
-        assert!(sessions.find_by_token(&token()).await.is_none());
+        sign_out(&sessions, id).await.unwrap();
+        assert!(sessions.find_by_token(&token()).await.unwrap().is_none());
     }
 }

@@ -41,7 +41,9 @@ pub async fn delete_topic(
         .update(&deleted)
         .await
         .map_err(DeleteError::Storage)?;
-    reputation::apply_deletion(users, deleted.author_id(), penalty).await;
+    reputation::apply_deletion(users, deleted.author_id(), penalty)
+        .await
+        .map_err(DeleteError::Storage)?;
     Ok(deleted)
 }
 
@@ -68,7 +70,9 @@ pub async fn delete_comment(
         .update(&deleted)
         .await
         .map_err(DeleteError::Storage)?;
-    reputation::apply_deletion(users, deleted.author_id(), penalty).await;
+    reputation::apply_deletion(users, deleted.author_id(), penalty)
+        .await
+        .map_err(DeleteError::Storage)?;
     Ok(deleted)
 }
 
@@ -92,7 +96,9 @@ pub async fn restore_topic(
         .update(&restored)
         .await
         .map_err(RestoreError::Storage)?;
-    reputation::give_back(users, restored.author_id(), deletion.penalty()).await;
+    reputation::give_back(users, restored.author_id(), deletion.penalty())
+        .await
+        .map_err(RestoreError::Storage)?;
     Ok(restored)
 }
 
@@ -116,7 +122,9 @@ pub async fn restore_comment(
         .update(&restored)
         .await
         .map_err(RestoreError::Storage)?;
-    reputation::give_back(users, restored.author_id(), deletion.penalty()).await;
+    reputation::give_back(users, restored.author_id(), deletion.penalty())
+        .await
+        .map_err(RestoreError::Storage)?;
     Ok(restored)
 }
 
@@ -245,7 +253,7 @@ mod tests {
             Email::parse("author@example.com").unwrap(),
             "hash".to_owned(),
         );
-        users.save(&author).await;
+        users.save(&author).await.unwrap();
         delete_topic(
             &topics,
             &users,
@@ -257,7 +265,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let after = users.find_by_id(author.id()).await.unwrap();
+        let after = users.find_by_id(author.id()).await.unwrap().unwrap();
         assert_eq!(after.score().value(), domain::for_deletion());
     }
 
@@ -271,7 +279,7 @@ mod tests {
             Email::parse("author2@example.com").unwrap(),
             "hash".to_owned(),
         );
-        users.save(&author).await;
+        users.save(&author).await.unwrap();
         let result = delete_topic(
             &topics,
             &users,
@@ -283,7 +291,7 @@ mod tests {
         )
         .await;
         assert_eq!(result, Err(DeleteError::NotAuthorized));
-        let after = users.find_by_id(author.id()).await.unwrap();
+        let after = users.find_by_id(author.id()).await.unwrap().unwrap();
         assert_eq!(after.score().value(), 0);
     }
 
@@ -297,7 +305,7 @@ mod tests {
             Email::parse("author@example.com").unwrap(),
             "hash".to_owned(),
         );
-        users.save(&author).await;
+        users.save(&author).await.unwrap();
         delete_topic(
             &topics,
             &users,
@@ -309,7 +317,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let stored = users.find_by_id(author.id()).await.unwrap();
+        let stored = users.find_by_id(author.id()).await.unwrap().unwrap();
         assert_eq!(stored.score().value(), -30);
     }
 
@@ -323,7 +331,7 @@ mod tests {
             Email::parse("author@example.com").unwrap(),
             "hash".to_owned(),
         );
-        users.save(&author).await;
+        users.save(&author).await.unwrap();
         delete_topic(
             &topics,
             &users,
@@ -335,7 +343,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let stored = users.find_by_id(author.id()).await.unwrap();
+        let stored = users.find_by_id(author.id()).await.unwrap().unwrap();
         assert_eq!(stored.score().value(), 0);
     }
 
@@ -349,7 +357,7 @@ mod tests {
             Email::parse("author@example.com").unwrap(),
             "hash".to_owned(),
         );
-        users.save(&author).await;
+        users.save(&author).await.unwrap();
         delete_topic(
             &topics,
             &users,
@@ -362,7 +370,13 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            users.find_by_id(author.id()).await.unwrap().score().value(),
+            users
+                .find_by_id(author.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .score()
+                .value(),
             -30
         );
         let restored = restore_topic(&topics, &users, &moderator(), topic().id())
@@ -370,7 +384,13 @@ mod tests {
             .unwrap();
         assert!(!restored.is_deleted());
         assert_eq!(
-            users.find_by_id(author.id()).await.unwrap().score().value(),
+            users
+                .find_by_id(author.id())
+                .await
+                .unwrap()
+                .unwrap()
+                .score()
+                .value(),
             0
         );
     }

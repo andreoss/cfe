@@ -1,17 +1,19 @@
 use crate::ports::{
-    MailTokenRepository, Mailer, Message, PasswordHasher, SessionRepository, TokenDigest,
-    UserRepository,
+    MailTokenRepository, Mailer, Message, PasswordHasher, SessionRepository, StorageError,
+    TokenDigest, UserRepository,
 };
 use domain::{Email, MailToken, MailTokenId, Password, TokenPurpose, User, UserId};
 use time::OffsetDateTime;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RedeemError {
+    Storage(StorageError),
     Unusable,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ChangeEmailError {
+    Storage(StorageError),
     AddressTaken,
 }
 
@@ -24,10 +26,10 @@ async fn issue(
     secret: String,
     payload: Option<String>,
     now: OffsetDateTime,
-) -> String {
+) -> Result<String, StorageError> {
     let token = MailToken::issue(id, user_id, purpose, digester.digest(&secret), payload, now);
-    tokens.save(&token).await;
-    secret
+    tokens.save(&token).await?;
+    Ok(secret)
 }
 
 pub async fn request_password_reset(
@@ -39,9 +41,13 @@ pub async fn request_password_reset(
     address: &Email,
     secret: String,
     now: OffsetDateTime,
-) {
-    let Some(user) = users.find_by_email(address).await.filter(|u| u.is_active()) else {
-        return;
+) -> Result<(), StorageError> {
+    let Some(user) = users
+        .find_by_email(address)
+        .await?
+        .filter(|u| u.is_active())
+    else {
+        return Ok(());
     };
     let secret = issue(
         tokens,
@@ -53,7 +59,7 @@ pub async fn request_password_reset(
         None,
         now,
     )
-    .await;
+    .await?;
     mailer
         .send(&Message {
             to: address.as_str().to_owned(),
@@ -61,6 +67,7 @@ pub async fn request_password_reset(
             body: format!("Use this code to choose a new password: {}", secret),
         })
         .await;
+    Ok(())
 }
 
 pub async fn reset_password(
@@ -76,16 +83,24 @@ pub async fn reset_password(
     let token = tokens
         .find_by_digest(&digester.digest(secret))
         .await
+        .map_err(RedeemError::Storage)?
         .filter(|t| t.purpose() == TokenPurpose::PasswordReset && t.is_redeemable_at(now))
         .ok_or(RedeemError::Unusable)?;
     let user = users
         .find_by_id(token.user_id())
         .await
+        .map_err(RedeemError::Storage)?
         .ok_or(RedeemError::Unusable)?;
     let updated = user.with_password_hash(hasher.hash(new.as_str()));
-    users.update(&updated).await;
-    tokens.save(&token.redeemed(now)).await;
-    sessions.delete_for_user(updated.id()).await;
+    users.update(&updated).await.map_err(RedeemError::Storage)?;
+    tokens
+        .save(&token.redeemed(now))
+        .await
+        .map_err(RedeemError::Storage)?;
+    sessions
+        .delete_for_user(updated.id())
+        .await
+        .map_err(RedeemError::Storage)?;
     Ok(updated)
 }
 
@@ -100,7 +115,12 @@ pub async fn request_email_change(
     secret: String,
     now: OffsetDateTime,
 ) -> Result<(), ChangeEmailError> {
-    if users.find_by_email(new_address).await.is_some() {
+    if users
+        .find_by_email(new_address)
+        .await
+        .map_err(ChangeEmailError::Storage)?
+        .is_some()
+    {
         return Err(ChangeEmailError::AddressTaken);
     }
     let secret = issue(
@@ -113,7 +133,8 @@ pub async fn request_email_change(
         Some(new_address.as_str().to_owned()),
         now,
     )
-    .await;
+    .await
+    .map_err(ChangeEmailError::Storage)?;
     mailer
         .send(&Message {
             to: new_address.as_str().to_owned(),
@@ -134,6 +155,7 @@ pub async fn confirm_email_change(
     let token = tokens
         .find_by_digest(&digester.digest(secret))
         .await
+        .map_err(RedeemError::Storage)?
         .filter(|t| t.purpose() == TokenPurpose::EmailChange && t.is_redeemable_at(now))
         .ok_or(RedeemError::Unusable)?;
     let address = token
@@ -143,10 +165,14 @@ pub async fn confirm_email_change(
     let user = users
         .find_by_id(token.user_id())
         .await
+        .map_err(RedeemError::Storage)?
         .ok_or(RedeemError::Unusable)?;
     let updated = user.with_email(address).confirmed(now);
-    users.update(&updated).await;
-    tokens.save(&token.redeemed(now)).await;
+    users.update(&updated).await.map_err(RedeemError::Storage)?;
+    tokens
+        .save(&token.redeemed(now))
+        .await
+        .map_err(RedeemError::Storage)?;
     Ok(updated)
 }
 
@@ -158,7 +184,7 @@ pub async fn request_activation(
     user: &User,
     secret: String,
     now: OffsetDateTime,
-) {
+) -> Result<(), StorageError> {
     let secret = issue(
         tokens,
         digester,
@@ -169,14 +195,15 @@ pub async fn request_activation(
         None,
         now,
     )
-    .await;
+    .await?;
     mailer
         .send(&Message {
             to: user.email().as_str().to_owned(),
             subject: "Confirm your address".to_owned(),
-            body: format!("Use this code to confirm your address: {}", secret),
+            body: format!("Use this code to confirm this address: {}", secret),
         })
         .await;
+    Ok(())
 }
 
 pub async fn confirm_activation(
@@ -189,15 +216,20 @@ pub async fn confirm_activation(
     let token = tokens
         .find_by_digest(&digester.digest(secret))
         .await
+        .map_err(RedeemError::Storage)?
         .filter(|t| t.purpose() == TokenPurpose::Activation && t.is_redeemable_at(now))
         .ok_or(RedeemError::Unusable)?;
     let user = users
         .find_by_id(token.user_id())
         .await
+        .map_err(RedeemError::Storage)?
         .ok_or(RedeemError::Unusable)?;
     let updated = user.confirmed(now);
-    users.update(&updated).await;
-    tokens.save(&token.redeemed(now)).await;
+    users.update(&updated).await.map_err(RedeemError::Storage)?;
+    tokens
+        .save(&token.redeemed(now))
+        .await
+        .map_err(RedeemError::Storage)?;
     Ok(updated)
 }
 
@@ -258,7 +290,8 @@ mod tests {
             "secret-code".to_owned(),
             now(),
         )
-        .await;
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
@@ -301,7 +334,8 @@ mod tests {
                 SessionToken::parse(&"t".repeat(32)).unwrap(),
                 now() + Duration::days(1),
             ))
-            .await;
+            .await
+            .unwrap();
         ask_for_reset(&env, &address()).await;
         let updated = reset_password(
             &env.users,
@@ -320,6 +354,7 @@ mod tests {
             env.sessions
                 .find_by_token(&SessionToken::parse(&"t".repeat(32)).unwrap())
                 .await
+                .unwrap()
                 .is_none()
         );
     }
@@ -392,7 +427,8 @@ mod tests {
             "secret-code".to_owned(),
             now(),
         )
-        .await;
+        .await
+        .unwrap();
         let result = reset_password(
             &env.users,
             &env.tokens,
@@ -442,7 +478,7 @@ mod tests {
             Email::parse("taken@example.com").unwrap(),
             "hash".to_owned(),
         );
-        env.users.save(&other).await;
+        env.users.save(&other).await.unwrap();
         let result = request_email_change(
             &env.users,
             &env.tokens,
@@ -472,7 +508,8 @@ mod tests {
             "secret-code".to_owned(),
             now(),
         )
-        .await;
+        .await
+        .unwrap();
         let updated =
             confirm_activation(&env.users, &env.tokens, &PlainDigest, "secret-code", now())
                 .await

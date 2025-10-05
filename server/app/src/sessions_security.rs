@@ -1,4 +1,4 @@
-use crate::ports::{AbuseRepository, Mailer, Message, SessionRepository};
+use crate::ports::{AbuseRepository, Mailer, Message, SessionRepository, StorageResult};
 use domain::{Address, User, Username};
 use time::{Duration, OffsetDateTime};
 
@@ -23,8 +23,11 @@ impl Default for SignInLimits {
 #[derive(Debug, PartialEq, Eq)]
 pub struct TooManyAttempts;
 
-pub async fn end_every_session(sessions: &(impl SessionRepository + ?Sized), user: &User) {
-    sessions.delete_for_user(user.id()).await;
+pub async fn end_every_session(
+    sessions: &(impl SessionRepository + ?Sized),
+    user: &User,
+) -> StorageResult<()> {
+    sessions.delete_for_user(user.id()).await
 }
 
 pub async fn enforce_sign_in_attempts(
@@ -115,11 +118,12 @@ mod tests {
                     SessionToken::parse(&format!("{:064x}", 200 + n)).unwrap(),
                     OffsetDateTime::UNIX_EPOCH + Duration::days(1),
                 ))
-                .await;
+                .await
+                .unwrap();
         }
-        end_every_session(&sessions, &owner).await;
+        end_every_session(&sessions, &owner).await.unwrap();
         let token = SessionToken::parse(&format!("{:064x}", 200)).unwrap();
-        assert!(sessions.find_by_token(&token).await.is_none());
+        assert!(sessions.find_by_token(&token).await.unwrap().is_none());
     }
 
     #[tokio::test]

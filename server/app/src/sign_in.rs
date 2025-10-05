@@ -1,8 +1,9 @@
-use crate::ports::{PasswordHasher, UserRepository};
+use crate::ports::{PasswordHasher, StorageError, UserRepository};
 use domain::{User, Username};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SignInError {
+    Storage(StorageError),
     NotFound,
     WrongPassword,
 }
@@ -16,6 +17,7 @@ pub async fn sign_in(
     let user = repo
         .find_by_username(username)
         .await
+        .map_err(SignInError::Storage)?
         .filter(|u| u.is_active())
         .ok_or(SignInError::NotFound)?;
     if hasher.verify(plain_password, user.password_hash()) {

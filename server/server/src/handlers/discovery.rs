@@ -2,17 +2,21 @@ use super::*;
 
 const ATOM_CONTENT_TYPE: &str = "application/atom+xml; charset=utf-8";
 
-async fn feed_entries(state: &AppState, topics: &[domain::Topic]) -> Vec<crate::feed::FeedEntry> {
+async fn feed_entries(
+    state: &AppState,
+    topics: &[domain::Topic],
+) -> Result<Vec<crate::feed::FeedEntry>, (StatusCode, Json<ErrorResponse>)> {
     let users = state.backend.users();
     let mut entries = Vec::with_capacity(topics.len());
     for topic in topics {
         let author = match users.find_by_id(topic.author_id()).await {
-            Some(user) => user.username().as_str().to_owned(),
-            None => continue,
+            Ok(Some(user)) => user.username().as_str().to_owned(),
+            Ok(None) => continue,
+            Err(_) => return Err(storage_unavailable()),
         };
         entries.push(crate::feed::entry_from(topic, &author));
     }
-    entries
+    Ok(entries)
 }
 
 fn feed_response(title: &str, self_url: &str, entries: Vec<crate::feed::FeedEntry>) -> Response {
@@ -49,7 +53,7 @@ pub async fn section_feed_handler(
         ListTopicsError::Storage(_) => storage_unavailable(),
     })?;
     list.items.retain(|t| app::visible_to(t, None));
-    let entries = feed_entries(&state, &list.items).await;
+    let entries = feed_entries(&state, &list.items).await?;
     Ok(feed_response(
         slug.as_str(),
         &format!("/api/sections/{}/feed", slug.as_str()),
@@ -68,7 +72,7 @@ pub async fn tag_feed_handler(
         .await
         .map_err(|_| storage_unavailable())?;
     list.items.retain(|t| app::visible_to(t, None));
-    let entries = feed_entries(&state, &list.items).await;
+    let entries = feed_entries(&state, &list.items).await?;
     Ok(feed_response(
         tag.as_str(),
         &format!("/api/tags/{}/feed", tag.as_str()),

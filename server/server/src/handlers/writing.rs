@@ -136,7 +136,8 @@ pub async fn post_comment_handler(
         || domain::NotificationId::new(uuid::Uuid::new_v4()),
         now,
     )
-    .await;
+    .await
+    .map_err(|_| storage_unavailable())?;
     if let Some(addr) = &ip {
         record_post(
             &*abuse,

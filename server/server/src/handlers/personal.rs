@@ -26,6 +26,7 @@ async fn notification_response(
     let actor = users
         .find_by_id(notification.actor_id())
         .await
+        .map_err(|_| storage_unavailable())?
         .ok_or_else(|| error(StatusCode::INTERNAL_SERVER_ERROR, "actor missing"))?;
     let topic = topics
         .find_by_id(notification.topic_id())

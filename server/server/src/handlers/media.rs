@@ -33,21 +33,22 @@ fn attach_error(e: app::AttachError) -> (StatusCode, Json<ErrorResponse>) {
 async fn attachment_response(
     state: &AppState,
     attachment: &domain::Attachment,
-) -> AttachmentResponse {
+) -> Result<AttachmentResponse, (StatusCode, Json<ErrorResponse>)> {
     let uploaded_by = match state
         .backend
         .users()
         .find_by_id(attachment.uploaded_by())
         .await
     {
-        Some(user) => user.username().as_str().to_owned(),
-        None => "unknown".to_owned(),
+        Ok(Some(user)) => user.username().as_str().to_owned(),
+        Ok(None) => "unknown".to_owned(),
+        Err(_) => return Err(storage_unavailable()),
     };
-    AttachmentResponse {
+    Ok(AttachmentResponse {
         id: attachment.id().as_uuid().to_string(),
         content_type: attachment.format().content_type().to_owned(),
         uploaded_by,
-    }
+    })
 }
 
 pub async fn attach_image_handler(
@@ -72,21 +73,21 @@ pub async fn attach_image_handler(
     )
     .await
     .map_err(attach_error)?;
-    let response = attachment_response(&state, &attached).await;
+    let response = attachment_response(&state, &attached).await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
 
 pub async fn list_images_handler(
     State(state): State<AppState>,
     Path(id): Path<uuid::Uuid>,
-) -> Json<Vec<AttachmentResponse>> {
+) -> Result<Json<Vec<AttachmentResponse>>, (StatusCode, Json<ErrorResponse>)> {
     let attachments = state.backend.attachments();
     let found = images_on(&*attachments, TopicId::new(id)).await;
     let mut out = Vec::with_capacity(found.len());
     for attachment in &found {
-        out.push(attachment_response(&state, attachment).await);
+        out.push(attachment_response(&state, attachment).await?);
     }
-    Json(out)
+    Ok(Json(out))
 }
 
 pub async fn get_image_handler(
@@ -132,6 +133,7 @@ pub async fn get_avatar_handler(
         .map_err(|e| match e {
             AvatarLookupError::UserNotFound => error(StatusCode::NOT_FOUND, "user not found"),
             AvatarLookupError::NoAvatar => error(StatusCode::NOT_FOUND, "no avatar"),
+            AvatarLookupError::Storage(_) => storage_unavailable(),
         })?;
     Ok((
         [

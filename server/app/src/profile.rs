@@ -1,8 +1,9 @@
-use crate::ports::UserRepository;
+use crate::ports::{StorageError, UserRepository};
 use domain::{Bio, User, UserId};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum UpdateBioError {
+    Storage(StorageError),
     NotFound,
 }
 
@@ -14,9 +15,12 @@ pub async fn update_bio(
     let user = repo
         .find_by_id(user_id)
         .await
+        .map_err(UpdateBioError::Storage)?
         .ok_or(UpdateBioError::NotFound)?;
     let updated = user.with_bio(bio);
-    repo.update(&updated).await;
+    repo.update(&updated)
+        .await
+        .map_err(UpdateBioError::Storage)?;
     Ok(updated)
 }
 
@@ -46,6 +50,7 @@ mod tests {
         let stored = repo
             .find_by_id(UserId::new(uuid::Uuid::nil()))
             .await
+            .unwrap()
             .unwrap();
         assert_eq!(stored.bio(), bio.as_ref());
     }

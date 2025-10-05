@@ -1,9 +1,10 @@
 use crate::invitations::Admission;
-use crate::ports::{PasswordHasher, UserRepository};
+use crate::ports::{PasswordHasher, StorageError, UserRepository};
 use domain::{Email, User, UserId, Username};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RegisterError {
+    Storage(StorageError),
     UsernameTaken,
     EmailTaken,
 }
@@ -17,15 +18,25 @@ pub async fn register(
     plain_password: &str,
     _admission: &Admission,
 ) -> Result<User, RegisterError> {
-    if repo.find_by_username(&username).await.is_some() {
+    if repo
+        .find_by_username(&username)
+        .await
+        .map_err(RegisterError::Storage)?
+        .is_some()
+    {
         return Err(RegisterError::UsernameTaken);
     }
-    if repo.find_by_email(&email).await.is_some() {
+    if repo
+        .find_by_email(&email)
+        .await
+        .map_err(RegisterError::Storage)?
+        .is_some()
+    {
         return Err(RegisterError::EmailTaken);
     }
     let password_hash = hasher.hash(plain_password);
     let user = User::register(new_id, username, email, password_hash);
-    repo.save(&user).await;
+    repo.save(&user).await.map_err(RegisterError::Storage)?;
     Ok(user)
 }
 
@@ -72,7 +83,12 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(user.password_hash(), "hashed:secret");
-        assert!(repo.find_by_username(&username("alice_01")).await.is_some());
+        assert!(
+            repo.find_by_username(&username("alice_01"))
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]

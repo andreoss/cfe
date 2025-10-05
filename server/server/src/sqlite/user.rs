@@ -1,8 +1,9 @@
 use crate::sqlite::conn::Db;
 use crate::sqlite::topic::{
-    int_value, opt_text, opt_time, read_opt_time, read_time, read_uuid, time_to_value, uuid_value,
+    int_value, opt_text, opt_time, read_opt_time, read_time, read_uuid, time_to_value, try_count,
+    uuid_value,
 };
-use app::UserRepository;
+use app::{StorageError, StorageResult, UserRepository};
 use domain::{Bio, Email, Role, Score, User, UserId, Username};
 use rusqlite::Row;
 use rusqlite::types::Value;
@@ -76,28 +77,32 @@ fn to_user(row: UserRow) -> User {
     )
 }
 
-async fn load_users(db: &Db, sql: String, params: Vec<Value>) -> Vec<User> {
+async fn load_users(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Vec<User>> {
     let rows: Vec<UserRow> = db
-        .call(move |conn| {
-            let mut stmt = conn.prepare(&sql).expect("prepare users");
+        .try_call(move |conn| {
+            let mut stmt = conn.prepare(&sql).map_err(StorageError::new)?;
             let mapped = stmt
                 .query_map(rusqlite::params_from_iter(params.iter()), |row| {
                     Ok(user_row(row))
                 })
-                .expect("query users");
-            mapped.map(|r| r.expect("read user")).collect()
+                .map_err(StorageError::new)?;
+            let mut out = Vec::new();
+            for row in mapped {
+                out.push(row.map_err(StorageError::new)?);
+            }
+            Ok(out)
         })
-        .await;
-    rows.into_iter().map(to_user).collect()
+        .await?;
+    Ok(rows.into_iter().map(to_user).collect())
 }
 
-async fn find_user(db: &Db, sql: String, params: Vec<Value>) -> Option<User> {
-    load_users(db, sql, params).await.into_iter().next()
+async fn find_user(db: &Db, sql: String, params: Vec<Value>) -> StorageResult<Option<User>> {
+    Ok(load_users(db, sql, params).await?.into_iter().next())
 }
 
 #[async_trait::async_trait]
 impl UserRepository for SqliteUserRepository {
-    async fn find_by_username(&self, username: &Username) -> Option<User> {
+    async fn find_by_username(&self, username: &Username) -> StorageResult<Option<User>> {
         find_user(
             &self.db,
             format!("SELECT {USER_COLUMNS} FROM users WHERE username = ?"),
@@ -106,7 +111,7 @@ impl UserRepository for SqliteUserRepository {
         .await
     }
 
-    async fn find_by_email(&self, email: &Email) -> Option<User> {
+    async fn find_by_email(&self, email: &Email) -> StorageResult<Option<User>> {
         find_user(
             &self.db,
             format!("SELECT {USER_COLUMNS} FROM users WHERE email = ?"),
@@ -115,7 +120,7 @@ impl UserRepository for SqliteUserRepository {
         .await
     }
 
-    async fn find_by_id(&self, id: UserId) -> Option<User> {
+    async fn find_by_id(&self, id: UserId) -> StorageResult<Option<User>> {
         find_user(
             &self.db,
             format!("SELECT {USER_COLUMNS} FROM users WHERE id = ?"),
@@ -124,7 +129,7 @@ impl UserRepository for SqliteUserRepository {
         .await
     }
 
-    async fn save(&self, user: &User) {
+    async fn save(&self, user: &User) -> StorageResult<()> {
         let params = vec![
             uuid_value(user.id().as_uuid()),
             Value::Text(user.username().as_str().to_owned()),
@@ -134,15 +139,15 @@ impl UserRepository for SqliteUserRepository {
             int_value(user.score().value()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "INSERT INTO users (id, username, email, password_hash, role, score) \
                  VALUES (?, ?, ?, ?, ?, ?)",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn update(&self, user: &User) {
+    async fn update(&self, user: &User) -> StorageResult<()> {
         let params = vec![
             Value::Text(user.username().as_str().to_owned()),
             Value::Text(user.email().as_str().to_owned()),
@@ -155,26 +160,19 @@ impl UserRepository for SqliteUserRepository {
             uuid_value(user.id().as_uuid()),
         ];
         self.db
-            .execute(
+            .try_execute(
                 "UPDATE users SET username = ?, email = ?, password_hash = ?, bio = ?, \
                  role = ?, deregistered_at = ?, confirmed_at = ?, score = ? WHERE id = ?",
                 params,
             )
-            .await;
+            .await
     }
 
-    async fn count(&self) -> u64 {
-        let count: i64 = self
-            .db
-            .call(|conn| {
-                conn.query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))
-                    .expect("count users")
-            })
-            .await;
-        count as u64
+    async fn count(&self) -> StorageResult<u64> {
+        try_count(&self.db, "SELECT COUNT(*) FROM users", Vec::new()).await
     }
 
-    async fn find_at_or_below_score(&self, score: i32) -> Vec<User> {
+    async fn find_at_or_below_score(&self, score: i32) -> StorageResult<Vec<User>> {
         load_users(
             &self.db,
             format!("SELECT {USER_COLUMNS} FROM users WHERE score <= ?"),
@@ -183,7 +181,7 @@ impl UserRepository for SqliteUserRepository {
         .await
     }
 
-    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> Vec<User> {
+    async fn find_unconfirmed_before(&self, cutoff: OffsetDateTime) -> StorageResult<Vec<User>> {
         load_users(
             &self.db,
             format!(
