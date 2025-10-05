@@ -72,11 +72,32 @@ async fn front(server_url: &str) -> String {
 }
 
 #[tokio::test]
-async fn the_health_route_says_it_is_there() {
-    let base = front(&stub("200 OK", "application/json", SECTIONS).await).await;
+async fn the_health_route_asks_the_api() {
+    let base = front(&stub("204 No Content", "text/plain", "").await).await;
     let response = http().get(format!("{base}/healthz")).send().await.unwrap();
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.text().await.unwrap(), "ok");
+    assert_eq!(response.status(), 204);
+}
+
+#[tokio::test]
+async fn the_health_route_fails_when_the_api_does() {
+    let base = front(
+        &stub(
+            "503 Service Unavailable",
+            "application/json",
+            "{\"error\":\"storage unavailable\"}",
+        )
+        .await,
+    )
+    .await;
+    let response = http().get(format!("{base}/healthz")).send().await.unwrap();
+    assert_eq!(response.status(), 503);
+}
+
+#[tokio::test]
+async fn the_health_route_fails_when_the_api_is_away() {
+    let base = front(&closed_address().await).await;
+    let response = http().get(format!("{base}/healthz")).send().await.unwrap();
+    assert_eq!(response.status(), 503);
 }
 
 #[tokio::test]

@@ -53,7 +53,9 @@ pub use avatars::{AvatarLookupError, clear_avatar, get_avatar, has_avatar, set_a
 pub use bookmarks::{
     BookmarkError, add_bookmark, is_bookmarked, list_bookmarked_topics, remove_bookmark,
 };
-pub use bootstrap::{OperatorError, OperatorSettings, ensure_operator};
+pub use bootstrap::{
+    GuestSettings, OperatorError, OperatorSettings, ensure_guest, ensure_operator,
+};
 pub use comments::{PostCommentError, list_comments, post_comment};
 pub use editing::{EditError, edit_comment, edit_topic};
 pub use enforcement::{

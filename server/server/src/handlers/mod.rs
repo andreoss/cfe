@@ -1,4 +1,4 @@
-use crate::auth::{ClientAgent, ClientIp, CurrentUser, OptionalUser, SESSION_COOKIE};
+use crate::auth::{Author, ClientAgent, ClientIp, CurrentUser, OptionalUser, SESSION_COOKIE};
 use crate::backend::Backend;
 use crate::hasher::Argon2Hasher;
 use app::{
@@ -57,6 +57,7 @@ pub struct AppState {
     pub limits: app::Limits,
     pub maintenance: app::MaintenanceSettings,
     pub sign_in_limits: app::SignInLimits,
+    pub guest: Option<domain::Username>,
 }
 
 #[derive(Deserialize)]
@@ -289,6 +290,16 @@ fn paged<T, U>(source: &app::Paged<U>, items: Vec<T>) -> PagedResponse<T> {
 pub enum ContentItemResponse {
     Topic(TopicResponse),
     Comment(CommentResponse),
+}
+
+pub async fn health_handler(
+    State(state): State<AppState>,
+) -> Result<StatusCode, (StatusCode, Json<ErrorResponse>)> {
+    let sections = state.backend.sections();
+    app::list_sections(&*sections)
+        .await
+        .map_err(|_| storage_unavailable())?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub fn storage_unavailable() -> (StatusCode, Json<ErrorResponse>) {
@@ -838,6 +849,7 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         };
         let app = Router::new().route("/api/sections", get(list_sections_handler));
         let request = Request::builder()
@@ -861,6 +873,7 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         };
         let app = Router::new().route("/api/topics/{id}", get(get_topic_handler));
         let request = Request::builder()
@@ -884,6 +897,7 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         };
         let app = Router::new().route(
             "/api/topics/{id}/comments",
@@ -910,10 +924,35 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         };
         let app = Router::new().route("/api/archive", get(list_archive_handler));
         let request = Request::builder()
             .uri("/api/archive")
+            .header("content-type", "application/json")
+            .body(Body::empty())
+            .unwrap();
+        let response = app.with_state(state).oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[tokio::test]
+    async fn a_health_check_against_unreachable_storage_answers_503() {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        let state = AppState {
+            backend: Arc::new(AwayBackend { inner: backend }),
+            mailer: Arc::new(AwayMailer),
+            challenge: Arc::new(AwayChallenge),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+            guest: None,
+        };
+        let app = Router::new().route("/healthz", get(health_handler));
+        let request = Request::builder()
+            .uri("/healthz")
             .header("content-type", "application/json")
             .body(Body::empty())
             .unwrap();
@@ -1062,6 +1101,7 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         }
     }
 
@@ -1599,6 +1639,7 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         }
     }
 
@@ -2007,6 +2048,7 @@ mod away_tests {
             limits: app::Limits::default(),
             maintenance: app::MaintenanceSettings::default(),
             sign_in_limits: app::SignInLimits::default(),
+            guest: None,
         }
     }
 
@@ -2038,5 +2080,111 @@ mod away_tests {
             panic!("a fault must answer, not a list");
         };
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
+
+#[cfg(test)]
+mod anonymous_tests {
+    use super::*;
+    use app::PasswordHasher;
+    use axum::Router;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use axum::routing::post;
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    async fn state(guest: Option<&str>, kept: bool) -> AppState {
+        let backend = crate::sqlite::SqliteBackend::connect("sqlite://:memory:").await;
+        let name = guest.map(|raw| domain::Username::parse(raw).unwrap());
+        if let Some(name) = name.clone().filter(|_| kept) {
+            let guest = domain::User::register(
+                domain::UserId::new(uuid::Uuid::from_u128(9)),
+                name,
+                domain::Email::parse("anonymous@example.com").unwrap(),
+                crate::hasher::Argon2Hasher.hash("unguessable"),
+            )
+            .confirmed(time::OffsetDateTime::now_utc());
+            backend.users().save(&guest).await.unwrap();
+        }
+        AppState {
+            backend: Arc::new(backend),
+            mailer: crate::mail::build(),
+            challenge: crate::challenge::build(),
+            challenge_rules: app::ChallengeRules::default(),
+            invitation_settings: app::InvitationSettings::default(),
+            limits: app::Limits::default(),
+            maintenance: app::MaintenanceSettings::default(),
+            sign_in_limits: app::SignInLimits::default(),
+            guest: name,
+        }
+    }
+
+    fn written(uri: &str, body: &str) -> Request<Body> {
+        Request::builder()
+            .method(axum::http::Method::POST)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .body(Body::from(body.to_owned()))
+            .unwrap()
+    }
+
+    async fn answered_with(guest: Option<&str>, kept: bool, uri: &str, body: &str) -> StatusCode {
+        let app = Router::new()
+            .route("/api/sections/{slug}/topics", post(create_topic_handler))
+            .route("/api/topics/{id}/comments", post(post_comment_handler));
+        app.with_state(state(guest, kept).await)
+            .oneshot(written(uri, body))
+            .await
+            .unwrap()
+            .status()
+    }
+
+    async fn answered(guest: Option<&str>, uri: &str, body: &str) -> StatusCode {
+        answered_with(guest, true, uri, body).await
+    }
+
+    const SUBJECT: &str = "{\"title\":\"A title for it\",\"body\":\"the body of it\"}";
+    const REMARK: &str = "{\"body\":\"a remark on it\"}";
+    const TOPIC: &str = "/api/topics/11111111-1111-1111-1111-111111111111/comments";
+
+    #[tokio::test]
+    async fn a_subject_written_by_a_stranger_is_refused_when_nobody_welcomes_them() {
+        let status = answered(None, "/api/sections/general/topics", SUBJECT).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn a_remark_written_by_a_stranger_is_refused_when_nobody_welcomes_them() {
+        assert_eq!(
+            answered(None, TOPIC, REMARK).await,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+
+    #[tokio::test]
+    async fn a_subject_written_by_a_stranger_is_let_through_when_they_are_welcome() {
+        let status = answered(Some("anonymous"), "/api/sections/general/topics", SUBJECT).await;
+        assert_ne!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_remark_written_by_a_stranger_is_let_through_when_they_are_welcome() {
+        let status = answered(Some("anonymous"), TOPIC, REMARK).await;
+        assert_ne!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn a_welcome_the_board_cannot_honour_still_refuses_rather_than_letting_anyone_in() {
+        let status = answered_with(
+            Some("nobodyhere"),
+            false,
+            "/api/sections/general/topics",
+            SUBJECT,
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 }

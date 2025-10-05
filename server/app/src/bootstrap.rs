@@ -54,6 +54,45 @@ pub async fn ensure_operator(
     Ok(Some(operator))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GuestSettings {
+    pub username: String,
+    pub email: String,
+}
+
+impl Default for GuestSettings {
+    fn default() -> Self {
+        Self {
+            username: "anonymous".to_owned(),
+            email: "anonymous@example.com".to_owned(),
+        }
+    }
+}
+
+pub async fn ensure_guest(
+    users: &(impl UserRepository + ?Sized),
+    hasher: &(impl PasswordHasher + ?Sized),
+    settings: &GuestSettings,
+    id: UserId,
+    secret: &str,
+    now: OffsetDateTime,
+) -> Result<Option<User>, OperatorError> {
+    let username =
+        Username::parse(&settings.username).map_err(|_| OperatorError::InvalidUsername)?;
+    if users
+        .find_by_username(&username)
+        .await
+        .map_err(OperatorError::Storage)?
+        .is_some()
+    {
+        return Ok(None);
+    }
+    let email = Email::parse(&settings.email).map_err(|_| OperatorError::InvalidEmail)?;
+    let guest = User::register(id, username, email, hasher.hash(secret)).confirmed(now);
+    users.save(&guest).await.map_err(OperatorError::Storage)?;
+    Ok(Some(guest))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +224,59 @@ mod tests {
         let repo = FakeUserRepo::new();
         let operator = ensure(&repo, &settings()).await.unwrap();
         assert_ne!(operator.password_hash(), "admin");
+    }
+}
+
+#[cfg(test)]
+mod guest_tests {
+    use super::*;
+    use crate::test_support::{FakeHasher, FakeUserRepo};
+    use domain::Role;
+
+    fn id() -> UserId {
+        UserId::new(uuid::Uuid::from_u128(2))
+    }
+
+    async fn ensure(repo: &FakeUserRepo, secret: &str) -> Option<User> {
+        ensure_guest(
+            repo,
+            &FakeHasher,
+            &GuestSettings::default(),
+            id(),
+            secret,
+            OffsetDateTime::UNIX_EPOCH,
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_board_that_welcomes_strangers_gets_one_account_for_them_all() {
+        let repo = FakeUserRepo::new();
+        let guest = ensure(&repo, "unguessable").await.unwrap();
+        assert_eq!(guest.username().as_str(), "anonymous");
+        assert_eq!(guest.role(), Role::User);
+    }
+
+    #[tokio::test]
+    async fn the_guest_is_confirmed_so_housekeeping_leaves_it_alone() {
+        let repo = FakeUserRepo::new();
+        assert!(ensure(&repo, "unguessable").await.unwrap().is_confirmed());
+    }
+
+    #[tokio::test]
+    async fn nobody_signs_in_as_the_guest_with_a_password_they_can_name() {
+        let repo = FakeUserRepo::new();
+        let guest = ensure(&repo, "unguessable").await.unwrap();
+        assert!(!FakeHasher.verify("anonymous", guest.password_hash()));
+        assert!(!FakeHasher.verify("", guest.password_hash()));
+    }
+
+    #[tokio::test]
+    async fn starting_again_leaves_the_existing_guest_alone() {
+        let repo = FakeUserRepo::new();
+        ensure(&repo, "unguessable").await.unwrap();
+        assert_eq!(ensure(&repo, "another").await, None);
+        assert_eq!(repo.count().await.unwrap(), 1);
     }
 }

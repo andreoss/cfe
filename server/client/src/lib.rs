@@ -752,6 +752,17 @@ impl ApiClient {
         &self.base
     }
 
+    pub async fn health(&self) -> Result<(), ClientError> {
+        let response = self
+            .send(self.http.get(self.address("/healthz")), None)
+            .await?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            return Err(refusal(status, response).await);
+        }
+        Ok(())
+    }
+
     pub async fn sections(&self) -> Result<Vec<Section>, ClientError> {
         self.get("/api/sections", None).await
     }

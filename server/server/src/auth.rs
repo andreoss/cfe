@@ -15,6 +15,8 @@ pub struct CurrentUser(pub User);
 
 pub struct OptionalUser(pub Option<User>);
 
+pub struct Author(pub User);
+
 fn unauthorized(message: &str) -> (StatusCode, Json<ErrorResponse>) {
     (
         StatusCode::UNAUTHORIZED,
@@ -57,6 +59,32 @@ impl FromRequestParts<AppState> for CurrentUser {
         match resolve(parts, state).await {
             Ok(Some(user)) => Ok(CurrentUser(user)),
             Ok(None) => Err(unauthorized("missing session")),
+            Err(_) => Err(storage_unavailable()),
+        }
+    }
+}
+
+async fn guest(state: &AppState) -> Result<Option<User>, StorageError> {
+    let Some(name) = state.guest.clone() else {
+        return Ok(None);
+    };
+    state.backend.users().find_by_username(&name).await
+}
+
+impl FromRequestParts<AppState> for Author {
+    type Rejection = (StatusCode, Json<ErrorResponse>);
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        match resolve(parts, state).await {
+            Ok(Some(user)) => Ok(Author(user)),
+            Ok(None) => match guest(state).await {
+                Ok(Some(user)) => Ok(Author(user)),
+                Ok(None) => Err(unauthorized("missing session")),
+                Err(_) => Err(storage_unavailable()),
+            },
             Err(_) => Err(storage_unavailable()),
         }
     }

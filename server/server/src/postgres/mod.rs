@@ -53,6 +53,9 @@ use app::{
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use std::sync::Arc;
+use std::time::Duration;
+
+pub const POOL_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct PostgresBackend {
     pool: PgPool,
@@ -62,6 +65,7 @@ impl PostgresBackend {
     pub async fn connect(url: &str) -> Self {
         let pool = PgPoolOptions::new()
             .max_connections(5)
+            .acquire_timeout(POOL_ACQUIRE_TIMEOUT)
             .connect(url)
             .await
             .expect("connect to database");

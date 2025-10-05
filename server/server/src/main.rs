@@ -119,6 +119,29 @@ fn chosen(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|raw| !raw.is_empty())
 }
 
+pub fn switched_on(raw: &str) -> bool {
+    let value = raw.trim();
+    !value.is_empty()
+        && !value.eq_ignore_ascii_case("0")
+        && !value.eq_ignore_ascii_case("false")
+        && !value.eq_ignore_ascii_case("no")
+        && !value.eq_ignore_ascii_case("off")
+}
+
+fn guest_from_env() -> Option<app::GuestSettings> {
+    if !std::env::var("ANONYMOUS_ENABLE").is_ok_and(|raw| switched_on(&raw)) {
+        return None;
+    }
+    let mut settings = app::GuestSettings::default();
+    if let Some(raw) = chosen("ANONYMOUS_USERNAME") {
+        settings.username = raw;
+    }
+    if let Some(raw) = chosen("ANONYMOUS_EMAIL") {
+        settings.email = raw;
+    }
+    Some(settings)
+}
+
 fn operator_from_env() -> app::OperatorSettings {
     let mut settings = app::OperatorSettings::default();
     if let Some(raw) = chosen("OPERATOR_USERNAME") {
@@ -148,6 +171,7 @@ fn maintenance_interval() -> Option<std::time::Duration> {
 #[tokio::main]
 async fn main() {
     let database_url = chosen("DATABASE_URL").unwrap_or_else(|| "sqlite://forum.db".to_owned());
+    let welcome = guest_from_env();
     let state = AppState {
         backend: connect(&database_url).await,
         mailer: mail::build(),
@@ -157,6 +181,9 @@ async fn main() {
         limits: limits_from_env(),
         maintenance: maintenance_from_env(),
         sign_in_limits: sign_in_limits_from_env(),
+        guest: welcome
+            .as_ref()
+            .and_then(|settings| domain::Username::parse(&settings.username).ok()),
     };
     match app::ensure_operator(
         &*state.backend.users(),
@@ -170,6 +197,22 @@ async fn main() {
         Ok(Some(operator)) => println!("operator: {} created", operator.username().as_str()),
         Ok(None) => {}
         Err(_) => panic!("OPERATOR_USERNAME and OPERATOR_EMAIL must be usable"),
+    }
+    if let Some(settings) = welcome.as_ref() {
+        match app::ensure_guest(
+            &*state.backend.users(),
+            &hasher::Argon2Hasher,
+            settings,
+            domain::UserId::new(uuid::Uuid::new_v4()),
+            &uuid::Uuid::new_v4().to_string(),
+            time::OffsetDateTime::now_utc(),
+        )
+        .await
+        {
+            Ok(Some(guest)) => println!("anonymous: {} created", guest.username().as_str()),
+            Ok(None) => {}
+            Err(_) => panic!("ANONYMOUS_USERNAME and ANONYMOUS_EMAIL must be usable"),
+        }
     }
     if let Some(interval) = maintenance_interval() {
         let scheduled = state.clone();
@@ -196,6 +239,7 @@ async fn main() {
         .allow_headers([header::CONTENT_TYPE])
         .allow_credentials(true);
     let app = Router::new()
+        .route("/healthz", get(handlers::health_handler))
         .route("/api/register", post(register_handler))
         .route("/api/sign-in", post(sign_in_handler))
         .route("/api/sign-out", post(sign_out_handler))

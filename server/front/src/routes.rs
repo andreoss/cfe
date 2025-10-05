@@ -178,8 +178,16 @@ async fn method_not_allowed(
     )
 }
 
-async fn health() -> &'static str {
-    "ok"
+async fn health(State(app): State<App>) -> Response {
+    match app.api().health().await {
+        Ok(()) => (StatusCode::NO_CONTENT, "ok").into_response(),
+        Err(error) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            error.to_string(),
+        )
+            .into_response(),
+    }
 }
 
 async fn stylesheet() -> impl IntoResponse {

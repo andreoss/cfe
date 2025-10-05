@@ -341,7 +341,7 @@ pub async fn list_topics_handler(
 pub async fn create_topic_handler(
     State(state): State<AppState>,
     Path(slug): Path<String>,
-    CurrentUser(current): CurrentUser,
+    Author(current): Author,
     ClientIp(ip): ClientIp,
     ClientAgent(client): ClientAgent,
     Json(body): Json<CreateTopicRequest>,

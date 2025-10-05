@@ -35,7 +35,7 @@ pub async fn list_comments_handler(
 pub async fn post_comment_handler(
     State(state): State<AppState>,
     Path(topic_id): Path<uuid::Uuid>,
-    CurrentUser(current): CurrentUser,
+    Author(current): Author,
     ClientIp(ip): ClientIp,
     ClientAgent(client): ClientAgent,
     Json(body): Json<CreateCommentRequest>,
