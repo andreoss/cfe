@@ -15,6 +15,11 @@ use tokio::net::{TcpListener, TcpStream};
 const READ_LIMIT: usize = 1 << 20;
 
 /// What the stub answers with.
+/// A decision made from the request target alone.
+type Decider = dyn Fn(&str) -> Reply + Send + Sync;
+/// A decision made from the method and the request target.
+type MethodDecider = dyn Fn(&str, &str) -> Reply + Send + Sync;
+
 #[derive(Clone)]
 pub enum Answer {
     /// The same status, type and body for every request.
@@ -24,7 +29,12 @@ pub enum Answer {
         body: &'static str,
     },
     /// A decision made per request, given the request target.
-    Routed(Arc<dyn Fn(&str) -> Reply + Send + Sync>),
+    Routed(Arc<Decider>),
+    /// A decision made per request, given the method and the request target.
+    MethodRouted(Arc<MethodDecider>),
+    /// A whole http response, written as it stands, for a test that built
+    /// its own bytes.
+    Raw(&'static str),
 }
 
 impl Answer {
@@ -42,6 +52,19 @@ impl Answer {
     {
         Answer::Routed(Arc::new(decide))
     }
+
+    /// A decision made per request, given the method and the request target.
+    pub fn method_routed<F>(decide: F) -> Self
+    where
+        F: Fn(&str, &str) -> Reply + Send + Sync + 'static,
+    {
+        Answer::MethodRouted(Arc::new(decide))
+    }
+
+    /// A whole http response, written as it stands.
+    pub fn raw(response: &'static str) -> Self {
+        Answer::Raw(response)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +72,7 @@ pub struct Reply {
     pub status: &'static str,
     pub content_type: &'static str,
     pub body: String,
+    pub extra: Vec<&'static str>,
 }
 
 impl Reply {
@@ -57,6 +81,7 @@ impl Reply {
             status: "200 OK",
             content_type: "application/json",
             body: body.into(),
+            extra: Vec::new(),
         }
     }
 
@@ -65,6 +90,7 @@ impl Reply {
             status: "404 Not Found",
             content_type: "application/json",
             body: "{\"error\":\"not found\"}".to_owned(),
+            extra: Vec::new(),
         }
     }
 }
@@ -75,9 +101,15 @@ pub struct Seen {
     pub method: String,
     pub target: String,
     pub body: String,
+    pub raw: String,
 }
 
 impl Seen {
+    /// The request as it arrived.
+    pub fn raw(&self) -> &str {
+        &self.raw
+    }
+
     /// The path, without the query.
     pub fn path(&self) -> &str {
         self.target.split('?').next().unwrap_or("/")
@@ -141,9 +173,17 @@ async fn serve_one(mut socket: TcpStream, answer: Answer, sink: Arc<Mutex<Vec<Se
         method: first.to_owned(),
         target: target.to_owned(),
         body: body.to_owned(),
+        raw: request.clone(),
     });
+    if let Answer::Raw(response) = &answer {
+        let _ = socket.write_all(response.as_bytes()).await;
+        let _ = socket.flush().await;
+        let _ = socket.shutdown().await;
+        return;
+    }
     let path = target.split('?').next().unwrap_or("/");
     let reply = match &answer {
+        Answer::Raw(_) => unreachable!(),
         Answer::Fixed {
             status,
             content_type,
@@ -152,15 +192,23 @@ async fn serve_one(mut socket: TcpStream, answer: Answer, sink: Arc<Mutex<Vec<Se
             status,
             content_type,
             body: (*body).to_owned(),
+            extra: Vec::new(),
         },
         Answer::Routed(decide) => decide(path),
+        Answer::MethodRouted(decide) => decide(first, path),
     };
+    let extra: String = reply
+        .extra
+        .iter()
+        .map(|line| format!("{line}\r\n"))
+        .collect();
     let _ = socket
         .write_all(
             format!(
-                "HTTP/1.1 {}\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                "HTTP/1.1 {}\r\ncontent-type: {}\r\n{}content-length: {}\r\nconnection: close\r\n\r\n{}",
                 reply.status,
                 reply.content_type,
+                extra,
                 reply.body.len(),
                 reply.body,
             )
@@ -229,6 +277,19 @@ pub async fn closed_port() -> String {
 pub struct SeenLog(Arc<Mutex<Vec<Seen>>>);
 
 impl SeenLog {
+    /// The last request as it arrived, or an empty string.
+    pub fn last(&self) -> String {
+        self.requests()
+            .last()
+            .map(|s| s.raw.clone())
+            .unwrap_or_default()
+    }
+
+    /// Every body the stub read, in order.
+    pub fn bodies(&self) -> Vec<String> {
+        self.requests().into_iter().map(|s| s.body).collect()
+    }
+
     pub fn calls(&self) -> Vec<String> {
         self.requests().iter().map(Seen::call).collect()
     }

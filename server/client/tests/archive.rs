@@ -1,43 +1,11 @@
 use client::{ApiClient, ClientError};
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use stub::{Answer, Stub};
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn requests(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-
-    fn last(&self) -> String {
-        self.requests().last().cloned().unwrap_or_default()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(response: &'static str) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                sink.lock().unwrap().push(request);
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
-        }
-    });
-    (format!("http://{address}"), log)
+    let stub = Stub::serve(Answer::raw(response)).await;
+    (stub.base(), stub.log())
 }
 
 fn answer(status: &'static str, headers: &[&'static str], body: &'static str) -> &'static str {

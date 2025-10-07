@@ -1,49 +1,15 @@
 use client::{ApiClient, ClientError, Section};
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use stub::{Answer, Stub};
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn targets(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn spawn_stub(
     status: &'static str,
     content_type: &'static str,
     body: &'static str,
 ) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 4096];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                if let Some(target) = request.split_whitespace().nth(1) {
-                    sink.lock().unwrap().push(target.to_owned());
-                }
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
-        }
-    });
-    (format!("http://{address}"), log)
+    let stub = Stub::serve(Answer::fixed(status, content_type, body)).await;
+    (stub.base(), stub.log())
 }
 
 async fn stub(status: &'static str, content_type: &'static str, body: &'static str) -> String {
@@ -51,10 +17,7 @@ async fn stub(status: &'static str, content_type: &'static str, body: &'static s
 }
 
 async fn closed_port() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
-    format!("http://{address}")
+    stub::closed_port().await
 }
 
 #[tokio::test]
