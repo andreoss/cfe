@@ -290,6 +290,11 @@ impl SeenLog {
         self.requests().into_iter().map(|s| s.body).collect()
     }
 
+    /// Every request as it arrived, in order.
+    pub fn raws(&self) -> Vec<String> {
+        self.requests().into_iter().map(|s| s.raw).collect()
+    }
+
     pub fn calls(&self) -> Vec<String> {
         self.requests().iter().map(Seen::call).collect()
     }

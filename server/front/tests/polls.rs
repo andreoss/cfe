@@ -1,8 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const SUBJECT: &str = concat!(
     "{\"id\":\"11111111-1111-1111-1111-111111111111\",",
@@ -55,93 +54,40 @@ fn user(role: &str) -> String {
     format!("{{\"id\":\"9\",\"username\":\"alice\",\"role\":\"{role}\"}}")
 }
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(with_poll: bool) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 16384];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let mut parts = request.split_whitespace();
-                let method = parts.next().unwrap_or("GET").to_owned();
-                let target = parts.next().unwrap_or("/").to_owned();
-                let body = request.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
-                sink.lock().unwrap().push(format!("{method} {target}"));
-                if !body.is_empty() {
-                    sink.lock().unwrap().push(format!("BODY {body}"));
-                }
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let topic = "/api/topics/11111111-1111-1111-1111-111111111111";
-                let (status, body) = match path.as_str() {
-                    "/api/me" => ("200 OK", user("user")),
-                    "/api/sections" => ("200 OK", SECTIONS.to_owned()),
-                    _ if path == format!("{topic}/comments") => ("200 OK", REMARKS.to_owned()),
-                    _ if path == format!("{topic}/poll") => match (with_poll, method.as_str()) {
-                        (true, "POST") => ("200 OK", POLL.to_owned()),
-                        (true, _) => ("200 OK", POLL.to_owned()),
-                        (false, "POST") => ("200 OK", POLL.to_owned()),
-                        _ => ("404 Not Found", REFUSED.to_owned()),
-                    },
-                    _ if path == format!("{topic}/poll/vote") => ("200 OK", POLL.to_owned()),
-                    _ if path == format!("{topic}/reactions") => ("200 OK", REACTIONS.to_owned()),
-                    _ if path
-                        == format!(
-                            "{topic}/comments/22222222-2222-2222-2222-222222222222/reactions"
-                        ) =>
-                    {
-                        ("200 OK", REMARK_REACTIONS.to_owned())
-                    }
-                    _ if path == topic => ("200 OK", SUBJECT.to_owned()),
-                    _ => ("200 OK", "[]".to_owned()),
-                };
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+    let stub = Stub::serve(Answer::method_routed(move |method, path| {
+        let topic = "/api/topics/11111111-1111-1111-1111-111111111111";
+        let (status, body) = match path {
+            "/api/me" => ("200 OK", user("user")),
+            "/api/sections" => ("200 OK", SECTIONS.to_owned()),
+            _ if path == format!("{topic}/comments") => ("200 OK", REMARKS.to_owned()),
+            _ if path == format!("{topic}/poll") => match (with_poll, method) {
+                (true, "POST") => ("200 OK", POLL.to_owned()),
+                (true, _) => ("200 OK", POLL.to_owned()),
+                (false, "POST") => ("200 OK", POLL.to_owned()),
+                _ => ("404 Not Found", REFUSED.to_owned()),
+            },
+            _ if path == format!("{topic}/poll/vote") => ("200 OK", POLL.to_owned()),
+            _ if path == format!("{topic}/reactions") => ("200 OK", REACTIONS.to_owned()),
+            _ if path
+                == format!("{topic}/comments/22222222-2222-2222-2222-222222222222/reactions") =>
+            {
+                ("200 OK", REMARK_REACTIONS.to_owned())
+            }
+            _ if path == topic => ("200 OK", SUBJECT.to_owned()),
+            _ => ("200 OK", "[]".to_owned()),
+        };
+        Reply {
+            status,
+            content_type: "application/json",
+            body,
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn get(base: &str, address: &str, session: Option<&str>) -> reqwest::Response {
@@ -293,10 +239,12 @@ async fn a_poll_put_up_answers_with_the_way_to_the_subject() {
             .any(|call| call == "POST /api/topics/11111111-1111-1111-1111-111111111111/poll"),
         "{calls:?}"
     );
+    let bodies = log.bodies();
     assert!(
-        calls.iter().any(|call| call
-            == "BODY {\"question\":\"Which way?\",\"options\":[\"Ports\",\"Adapters\"]}"),
-        "{calls:?}"
+        bodies.iter().any(
+            |body| body == "{\"question\":\"Which way?\",\"options\":[\"Ports\",\"Adapters\"]}"
+        ),
+        "{bodies:?}"
     );
 }
 
@@ -342,11 +290,12 @@ async fn a_vote_is_cast_on_the_option_that_was_chosen() {
             .any(|call| call == "POST /api/topics/11111111-1111-1111-1111-111111111111/poll/vote"),
         "{calls:?}"
     );
+    let bodies = log.bodies();
     assert!(
-        calls
+        bodies
             .iter()
-            .any(|call| call == &format!("BODY {{\"option_id\":\"{OPTION_ID}\"}}")),
-        "{calls:?}"
+            .any(|body| body == &format!("{{\"option_id\":\"{OPTION_ID}\"}}")),
+        "{bodies:?}"
     );
 }
 
@@ -425,9 +374,10 @@ async fn reacting_to_a_subject_answers_with_the_way_back_to_it() {
             .any(|call| call == "POST /api/topics/11111111-1111-1111-1111-111111111111/reactions"),
         "{calls:?}"
     );
+    let bodies = log.bodies();
     assert!(
-        calls.iter().any(|call| call == "BODY {\"kind\":\"like\"}"),
-        "{calls:?}"
+        bodies.iter().any(|body| body == "{\"kind\":\"like\"}"),
+        "{bodies:?}"
     );
 }
 

@@ -1,6 +1,7 @@
-use front::config::Config;
-use front::routes;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Stub};
 
 const SECTIONS: &str = "[{\"slug\":\"general\",\"title\":\"General Talk\",\"topics_score\":\"anyone\",\"may_post\":true}]";
 
@@ -16,49 +17,10 @@ const PAGES: [&str; 7] = [
     "/nowhere",
 ];
 
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
 async fn stub() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 4096];
-                let _ = socket.read(&mut buffer).await;
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
-                    SECTIONS.len(),
-                    SECTIONS
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
-        }
-    });
-    format!("http://{address}")
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(front::config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    Stub::serve(Answer::fixed("200 OK", "application/json", SECTIONS))
+        .await
+        .base()
 }
 
 #[tokio::test]

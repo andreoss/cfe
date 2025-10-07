@@ -1,8 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const FEED: &str = concat!(
     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n",
@@ -24,82 +23,35 @@ const SUBJECTS: &str = concat!(
 
 const TAG: &str = "{\"slug\":\"rust\",\"description\":null,\"means\":null,\"following\":false}";
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(with_feed: bool) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let target = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                sink.lock().unwrap().push(target.clone());
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (answer, kind, body) = match path.as_str() {
-                    "/api/sections" => ("200 OK", "application/json", format!("[{SECTION}]")),
-                    "/api/sections/general/topics" => {
-                        ("200 OK", "application/json", SUBJECTS.to_owned())
-                    }
-                    "/api/tags/rust" => ("200 OK", "application/json", TAG.to_owned()),
-                    "/api/tags/rust/topics" => ("200 OK", "application/json", SUBJECTS.to_owned()),
-                    other if other.ends_with("/feed") && with_feed => (
-                        "200 OK",
-                        "application/atom+xml; charset=utf-8",
-                        FEED.to_owned(),
-                    ),
-                    _ => (
-                        "404 Not Found",
-                        "application/json",
-                        "{\"error\":\"not found\"}".to_owned(),
-                    ),
-                };
-                let response = format!(
-                    "HTTP/1.1 {answer}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+    let stub = Stub::serve(Answer::routed(move |path| {
+        let (answer, kind, body) = match path {
+            "/api/sections" => ("200 OK", "application/json", format!("[{SECTION}]")),
+            "/api/sections/general/topics" => ("200 OK", "application/json", SUBJECTS.to_owned()),
+            "/api/tags/rust" => ("200 OK", "application/json", TAG.to_owned()),
+            "/api/tags/rust/topics" => ("200 OK", "application/json", SUBJECTS.to_owned()),
+            other if other.ends_with("/feed") && with_feed => (
+                "200 OK",
+                "application/atom+xml; charset=utf-8",
+                FEED.to_owned(),
+            ),
+            _ => (
+                "404 Not Found",
+                "application/json",
+                "{\"error\":\"not found\"}".to_owned(),
+            ),
+        };
+        Reply {
+            status: answer,
+            content_type: kind,
+            body,
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn page(base: &str, address: &str) -> String {
@@ -155,10 +107,10 @@ async fn the_feed_of_a_section_comes_back_as_a_feed() {
     let body = response.text().await.unwrap();
     assert!(body.contains("<title>general</title>"), "{body}");
     assert!(
-        log.calls()
+        log.targets()
             .contains(&"/api/sections/general/feed".to_owned()),
         "{:?}",
-        log.calls()
+        log.targets()
     );
 }
 
@@ -180,9 +132,9 @@ async fn the_feed_of_a_tag_comes_back_as_a_feed() {
         Some("application/atom+xml; charset=utf-8")
     );
     assert!(
-        log.calls().contains(&"/api/tags/rust/feed".to_owned()),
+        log.targets().contains(&"/api/tags/rust/feed".to_owned()),
         "{:?}",
-        log.calls()
+        log.targets()
     );
 }
 

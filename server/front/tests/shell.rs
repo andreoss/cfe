@@ -1,45 +1,18 @@
-use front::config::Config;
-use front::routes;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Stub};
 
 const SECTIONS: &str = "[{\"slug\":\"general\",\"title\":\"General Talk\",\"topics_score\":\"anyone\",\"may_post\":true},{\"slug\":\"news\",\"title\":\"News\",\"topics_score\":\"moderators\",\"may_post\":false}]";
 
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
 async fn stub(status: &'static str, content_type: &'static str, body: &'static str) -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 4096];
-                let _ = socket.read(&mut buffer).await;
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: {content_type}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
-        }
-    });
-    format!("http://{address}")
+    Stub::serve(Answer::fixed(status, content_type, body))
+        .await
+        .base()
 }
 
 async fn closed_address() -> String {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    drop(listener);
-    format!("http://{address}")
+    ::stub::closed_port().await
 }
 
 async fn form_token(base: &str) -> (String, String) {
@@ -56,19 +29,6 @@ async fn form_token(base: &str) -> (String, String) {
     let token = cookie.clone();
     assert!(page.contains(&format!("value=\"{token}\"")));
     (format!("token={token}"), token)
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(front::config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
 }
 
 #[tokio::test]

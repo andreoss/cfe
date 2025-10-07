@@ -1,8 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const SECTIONS: &str =
     "[{\"slug\":\"general\",\"title\":\"General\",\"topics_score\":\"0\",\"may_post\":true}]";
@@ -53,118 +52,69 @@ fn user(role: &str) -> String {
     format!("{{\"id\":\"9\",\"username\":\"alice\",\"role\":\"{role}\"}}")
 }
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(role: &str, warnings: &str, ignored: bool, banned: bool) -> (String, Log) {
     let role = role.to_owned();
     let warnings = warnings.to_owned();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            let role = role.clone();
-            let warnings = warnings.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 16384];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let mut parts = request.split_whitespace();
-                let method = parts.next().unwrap_or("GET").to_owned();
-                let target = parts.next().unwrap_or("/").to_owned();
-                sink.lock().unwrap().push(format!("{method} {target}"));
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (status, body) = match path.as_str() {
-                    "/api/me" => ("200 OK", user(&role)),
-                    "/api/sections" => ("200 OK", SECTIONS.to_owned()),
-                    "/api/me/warnings" => ("200 OK", warnings),
-                    "/api/me/warnings/acknowledge" => ("204 No Content", String::new()),
-                    "/api/users/bob" => ("200 OK", PROFILE.to_owned()),
-                    "/api/users/bob/ignore" => (
-                        "200 OK",
-                        if ignored {
-                            IGNORED.to_owned()
-                        } else {
-                            NOT_IGNORED.to_owned()
-                        },
-                    ),
-                    "/api/users/bob/ban" => {
-                        if role == "moderator" {
-                            match method.as_str() {
-                                "POST" => ("200 OK", GIVEN_BAN.to_owned()),
-                                "DELETE" => ("204 No Content", EMPTY.to_owned()),
-                                _ => (
-                                    "200 OK",
-                                    if banned {
-                                        BANNED.to_owned()
-                                    } else {
-                                        NOT_BANNED.to_owned()
-                                    },
-                                ),
-                            }
-                        } else {
-                            ("403 Forbidden", REFUSED.to_owned())
-                        }
-                    }
-                    "/api/users/bob/warn" => ("200 OK", GIVEN_WARNING.to_owned()),
-                    "/api/users/bob/promote" => ("200 OK", PROMOTED.to_owned()),
-                    "/api/users/bob/role" => ("200 OK", PROMOTED.to_owned()),
-                    "/api/users/bob/remark" => match method.as_str() {
+    let stub = Stub::serve(Answer::method_routed(move |method, path| {
+        let (status, body) = match path {
+            "/api/me" => ("200 OK", user(&role)),
+            "/api/sections" => ("200 OK", SECTIONS.to_owned()),
+            "/api/me/warnings" => ("200 OK", warnings.clone()),
+            "/api/me/warnings/acknowledge" => ("204 No Content", String::new()),
+            "/api/users/bob" => ("200 OK", PROFILE.to_owned()),
+            "/api/users/bob/ignore" => (
+                "200 OK",
+                if ignored {
+                    IGNORED.to_owned()
+                } else {
+                    NOT_IGNORED.to_owned()
+                },
+            ),
+            "/api/users/bob/ban" => {
+                if role == "moderator" {
+                    match method {
+                        "POST" => ("200 OK", GIVEN_BAN.to_owned()),
                         "DELETE" => ("204 No Content", EMPTY.to_owned()),
-                        _ => ("200 OK", REMARK.to_owned()),
-                    },
-                    "/api/reports" => ("200 OK", REPORTS.to_owned()),
-                    path if path.starts_with("/api/reports/") && path.ends_with("/close") => {
-                        ("200 OK", GIVEN_REPORT.to_owned())
+                        _ => (
+                            "200 OK",
+                            if banned {
+                                BANNED.to_owned()
+                            } else {
+                                NOT_BANNED.to_owned()
+                            },
+                        ),
                     }
-                    path if path.starts_with("/api/topics/") && path.ends_with("/report") => {
-                        ("200 OK", GIVEN_REPORT.to_owned())
-                    }
-                    _ => ("404 Not Found", "{\"error\":\"no\"}".to_owned()),
-                };
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+                } else {
+                    ("403 Forbidden", REFUSED.to_owned())
+                }
+            }
+            "/api/users/bob/warn" => ("200 OK", GIVEN_WARNING.to_owned()),
+            "/api/users/bob/promote" => ("200 OK", PROMOTED.to_owned()),
+            "/api/users/bob/role" => ("200 OK", PROMOTED.to_owned()),
+            "/api/users/bob/remark" => match method {
+                "DELETE" => ("204 No Content", EMPTY.to_owned()),
+                _ => ("200 OK", REMARK.to_owned()),
+            },
+            "/api/reports" => ("200 OK", REPORTS.to_owned()),
+            path if path.starts_with("/api/reports/") && path.ends_with("/close") => {
+                ("200 OK", GIVEN_REPORT.to_owned())
+            }
+            path if path.starts_with("/api/topics/") && path.ends_with("/report") => {
+                ("200 OK", GIVEN_REPORT.to_owned())
+            }
+            _ => ("404 Not Found", "{\"error\":\"no\"}".to_owned()),
+        };
+        Reply {
+            status,
+            content_type: "application/json",
+            body,
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn get(base: &str, address: &str, session: Option<&str>) -> reqwest::Response {

@@ -1,8 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const HITS: &str = concat!(
     "[",
@@ -19,69 +18,21 @@ const HITS: &str = concat!(
     "]"
 );
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn targets(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(status: &'static str, hits: &'static str) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let target = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                sink.lock().unwrap().push(target.clone());
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (answer, body) = match path.as_str() {
-                    "/api/search" => (status, hits),
-                    "/api/sections" => ("200 OK", "[]"),
-                    _ => ("404 Not Found", "{\"error\":\"not found\"}"),
-                };
-                let response = format!(
-                    "HTTP/1.1 {answer}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
-        }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    let stub = Stub::serve(Answer::routed(move |path| match path {
+        "/api/search" => Reply {
+            status,
+            content_type: "application/json",
+            body: hits.to_owned(),
+            extra: Vec::new(),
+        },
+        "/api/sections" => Reply::json("[]"),
+        _ => Reply::missing(),
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 #[tokio::test]

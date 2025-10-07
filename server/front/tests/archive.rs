@@ -1,8 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const MONTHS: &str = concat!(
     "[{\"year\":2024,\"month\":6,\"topics\":21},",
@@ -46,14 +45,7 @@ const ACTIVITY: &str = concat!(
 
 const USER: &str = "{\"id\":\"9\",\"username\":\"alice\",\"role\":\"user\"}";
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(months: &'static str, subjects: &'static str) -> (String, Log) {
     board_with_activity(months, subjects, "200 OK", ACTIVITY).await
@@ -73,69 +65,24 @@ async fn board_with_activity(
     month_answer: &'static str,
     activity: &'static str,
 ) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let method = request
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("GET")
-                    .to_owned();
-                let target = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
-                sink.lock()
-                    .unwrap()
-                    .push(format!("{method} {}", target.clone()));
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (answer, body) = match path.as_str() {
-                    "/api/me" => ("200 OK", USER),
-                    "/api/sections" => ("200 OK", "[]"),
-                    "/api/activity" => ("200 OK", activity),
-                    "/api/archive" => ("200 OK", months),
-                    other if other.starts_with("/api/archive/") => (month_answer, subjects),
-                    _ => ("404 Not Found", "{\"error\":\"not found\"}"),
-                };
-                let response = format!(
-                    "HTTP/1.1 {answer}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+    let stub = Stub::serve(Answer::routed(move |path| {
+        let (answer, body) = match path {
+            "/api/me" => ("200 OK", USER),
+            "/api/sections" => ("200 OK", "[]"),
+            "/api/activity" => ("200 OK", activity),
+            "/api/archive" => ("200 OK", months),
+            other if other.starts_with("/api/archive/") => (month_answer, subjects),
+            _ => ("404 Not Found", "{\"error\":\"not found\"}"),
+        };
+        Reply {
+            status: answer,
+            content_type: "application/json",
+            body: body.to_owned(),
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn page(base: &str, address: &str) -> String {
@@ -306,28 +253,13 @@ async fn a_month_that_is_no_number_is_refused_and_not_guessed() {
 
 #[tokio::test]
 async fn a_board_that_refuses_the_archive_gives_a_page_not_a_crash() {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let _ = socket.read(&mut buffer).await;
-                let body = "{\"error\":\"broken\"}";
-                let response = format!(
-                    "HTTP/1.1 500 Internal Server Error\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
-        }
-    });
-    let base = front(&format!("http://{address}")).await;
+    let stub = Stub::serve(Answer::fixed(
+        "500 Internal Server Error",
+        "application/json",
+        "{\"error\":\"broken\"}",
+    ))
+    .await;
+    let base = front(&stub.base()).await;
     let response = http().get(format!("{base}/archive")).send().await.unwrap();
     assert_eq!(response.status(), 503);
     assert!(

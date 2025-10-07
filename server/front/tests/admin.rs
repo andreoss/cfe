@@ -1,8 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const SECTIONS: &str =
     "[{\"slug\":\"general\",\"title\":\"General\",\"topics_score\":\"10\",\"may_post\":true}]";
@@ -49,14 +48,7 @@ fn user(role: &str) -> String {
     format!("{{\"id\":\"9\",\"username\":\"alice\",\"role\":\"{role}\"}}")
 }
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(role: &str) -> (String, Log) {
     board_with(role, BLOCKS).await
@@ -65,99 +57,55 @@ async fn board(role: &str) -> (String, Log) {
 async fn board_with(role: &str, blocks: &str) -> (String, Log) {
     let role = role.to_owned();
     let blocks = blocks.to_owned();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            let role = role.clone();
-            let blocks = blocks.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 16384];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let mut parts = request.split_whitespace();
-                let method = parts.next().unwrap_or("GET").to_owned();
-                let target = parts.next().unwrap_or("/").to_owned();
-                sink.lock().unwrap().push(format!("{method} {target}"));
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (status, body) = match (path.as_str(), method.as_str()) {
-                    ("/api/me", _) => ("200 OK", user(&role)),
-                    ("/api/sections", "GET") => ("200 OK", SECTIONS.to_owned()),
-                    ("/api/sections", "POST") => ("200 OK", MADE_SECTION.to_owned()),
-                    ("/api/sections/general/groups", "GET") => ("200 OK", GROUPS.to_owned()),
-                    ("/api/sections/general/groups", "POST") => ("200 OK", MADE_GROUP.to_owned()),
-                    ("/api/sections/general/settings", "PATCH") => {
-                        ("200 OK", RENAMED_SECTION.to_owned())
+    let stub = Stub::serve(Answer::method_routed(move |method, path| {
+        let (status, body) = match (path, method) {
+            ("/api/me", _) => ("200 OK", user(&role)),
+            ("/api/sections", "GET") => ("200 OK", SECTIONS.to_owned()),
+            ("/api/sections", "POST") => ("200 OK", MADE_SECTION.to_owned()),
+            ("/api/sections/general/groups", "GET") => ("200 OK", GROUPS.to_owned()),
+            ("/api/sections/general/groups", "POST") => ("200 OK", MADE_GROUP.to_owned()),
+            ("/api/sections/general/settings", "PATCH") => ("200 OK", RENAMED_SECTION.to_owned()),
+            ("/api/sections/general/topics-score", "POST") => ("200 OK", SCORED.to_owned()),
+            ("/api/sections/general/groups/writers", "PATCH") => {
+                ("200 OK", RENAMED_GROUP.to_owned())
+            }
+            ("/api/maintenance/run", "POST") => ("200 OK", MAINTENANCE.to_owned()),
+            ("/api/invitations/policy", _) => {
+                if role == "moderator" {
+                    ("200 OK", POLICY_REQUIRED.to_owned())
+                } else {
+                    ("200 OK", POLICY_OPEN.to_owned())
+                }
+            }
+            ("/api/invitations", "GET") => ("200 OK", INVITATIONS.to_owned()),
+            ("/api/invitations", "POST") => ("201 Created", ISSUED.to_owned()),
+            ("/api/address-blocks", _) => {
+                if role == "moderator" {
+                    match method {
+                        "POST" => ("200 OK", BLOCKED.to_owned()),
+                        _ => ("200 OK", blocks.clone()),
                     }
-                    ("/api/sections/general/topics-score", "POST") => ("200 OK", SCORED.to_owned()),
-                    ("/api/sections/general/groups/writers", "PATCH") => {
-                        ("200 OK", RENAMED_GROUP.to_owned())
-                    }
-                    ("/api/maintenance/run", "POST") => ("200 OK", MAINTENANCE.to_owned()),
-                    ("/api/invitations/policy", _) => {
-                        if role == "moderator" {
-                            ("200 OK", POLICY_REQUIRED.to_owned())
-                        } else {
-                            ("200 OK", POLICY_OPEN.to_owned())
-                        }
-                    }
-                    ("/api/invitations", "GET") => ("200 OK", INVITATIONS.to_owned()),
-                    ("/api/invitations", "POST") => ("201 Created", ISSUED.to_owned()),
-                    ("/api/address-blocks", _) => {
-                        if role == "moderator" {
-                            match method.as_str() {
-                                "POST" => ("200 OK", BLOCKED.to_owned()),
-                                _ => ("200 OK", blocks),
-                            }
-                        } else {
-                            (
-                                "403 Forbidden",
-                                "{\"error\":\"moderator role required\"}".to_owned(),
-                            )
-                        }
-                    }
-                    (inner, _) if inner.starts_with("/api/address-blocks/") => {
-                        ("204 No Content", String::new())
-                    }
-                    _ => ("404 Not Found", "{\"error\":\"no\"}".to_owned()),
-                };
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+                } else {
+                    (
+                        "403 Forbidden",
+                        "{\"error\":\"moderator role required\"}".to_owned(),
+                    )
+                }
+            }
+            (inner, _) if inner.starts_with("/api/address-blocks/") => {
+                ("204 No Content", String::new())
+            }
+            _ => ("404 Not Found", "{\"error\":\"no\"}".to_owned()),
+        };
+        Reply {
+            status,
+            content_type: "application/json",
+            body,
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = std::collections::BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn get(base: &str, address: &str, session: Option<&str>) -> reqwest::Response {

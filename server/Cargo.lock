@@ -541,6 +541,7 @@ dependencies = [
  "client",
  "reqwest",
  "serde",
+ "stub",
  "tokio",
  "uuid",
 ]

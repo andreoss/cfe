@@ -1,9 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const SUBJECT: &str = concat!(
     "{\"id\":\"11111111-1111-1111-1111-111111111111\",",
@@ -47,83 +45,30 @@ const REFUSED: &str = "{\"error\":\"not allowed to post here\"}";
 const SUBJECT_ID: &str = "11111111-1111-1111-1111-111111111111";
 const REMARK_ID: &str = "33333333-3333-3333-3333-333333333333";
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(written: &'static str, reason: &'static str) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 8192];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let mut parts = request.split_whitespace();
-                let method = parts.next().unwrap_or("GET").to_owned();
-                let target = parts.next().unwrap_or("/").to_owned();
-                let body = request.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
-                sink.lock().unwrap().push(format!("{method} {target}"));
-                if !body.is_empty() {
-                    sink.lock().unwrap().push(format!("BODY {body}"));
-                }
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (answer, body) = match path.as_str() {
-                    "/api/me" => ("200 OK", USER),
-                    "/api/sections" => ("200 OK", SECTIONS),
-                    "/api/sections/general/topics" => (reason, written),
-                    "/api/topics/11111111-1111-1111-1111-111111111111" => ("200 OK", SUBJECT),
-                    "/api/topics/11111111-1111-1111-1111-111111111111/comments" => {
-                        match method.as_str() {
-                            "POST" => (reason, written),
-                            _ => ("200 OK", REMARKS),
-                        }
-                    }
-                    _ => ("404 Not Found", "{\"error\":\"not found\"}"),
-                };
-                let response = format!(
-                    "HTTP/1.1 {answer}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+    let stub = Stub::serve(Answer::method_routed(move |method, path| {
+        let (answer, body) = match path {
+            "/api/me" => ("200 OK", USER),
+            "/api/sections" => ("200 OK", SECTIONS),
+            "/api/sections/general/topics" => (reason, written),
+            "/api/topics/11111111-1111-1111-1111-111111111111" => ("200 OK", SUBJECT),
+            "/api/topics/11111111-1111-1111-1111-111111111111/comments" => match method {
+                "POST" => (reason, written),
+                _ => ("200 OK", REMARKS),
+            },
+            _ => ("404 Not Found", "{\"error\":\"not found\"}"),
+        };
+        Reply {
+            status: answer,
+            content_type: "application/json",
+            body: body.to_owned(),
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn get(base: &str, address: &str, session: Option<&str>) -> reqwest::Response {
@@ -222,9 +167,10 @@ async fn a_subject_written_from_the_page_goes_to_the_board_with_the_session() {
         calls.contains(&"POST /api/sections/general/topics".to_owned()),
         "{calls:?}"
     );
-    let body = calls
+    let bodies = log.bodies();
+    let body = bodies
         .iter()
-        .find(|call| call.starts_with("BODY {"))
+        .find(|body| body.starts_with('{'))
         .expect("the board is written to with a body");
     assert!(body.contains("\"title\":\"Ports and adapters\""), "{body}");
     assert!(body.contains("\"tags\":[\"rust\",\"adapters\"]"), "{body}");

@@ -1,9 +1,7 @@
-use front::config;
-use front::config::Config;
-use front::routes;
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+mod shared;
+
+use shared::{front, http};
+use stub::{Answer, Reply, Stub};
 
 const SUBJECT: &str = concat!(
     "{\"id\":\"11111111-1111-1111-1111-111111111111\",",
@@ -50,102 +48,47 @@ fn user(role: &str) -> String {
     format!("{{\"id\":\"9\",\"username\":\"alice\",\"role\":\"{role}\"}}")
 }
 
-#[derive(Clone)]
-struct Log(Arc<Mutex<Vec<String>>>);
-
-impl Log {
-    fn calls(&self) -> Vec<String> {
-        self.0.lock().unwrap().clone()
-    }
-}
+type Log = stub::SeenLog;
 
 async fn board(role: &'static str, reason: &'static str) -> (String, Log) {
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let log = Log(Arc::new(Mutex::new(Vec::new())));
-    let sink = log.0.clone();
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = match listener.accept().await {
-                Ok(accepted) => accepted,
-                Err(_) => return,
-            };
-            let sink = sink.clone();
-            tokio::spawn(async move {
-                let mut buffer = vec![0u8; 16384];
-                let read = socket.read(&mut buffer).await.unwrap_or(0);
-                let request = String::from_utf8_lossy(&buffer[..read]).to_string();
-                let mut parts = request.split_whitespace();
-                let method = parts.next().unwrap_or("GET").to_owned();
-                let target = parts.next().unwrap_or("/").to_owned();
-                let body = request.split("\r\n\r\n").nth(1).unwrap_or("").to_owned();
-                sink.lock().unwrap().push(format!("{method} {target}"));
-                if !body.is_empty() && !body.contains("multipart") {
-                    sink.lock().unwrap().push(format!("BODY {body}"));
+    let stub = Stub::serve(Answer::method_routed(move |method, path| {
+        let (status, kind, body) = match path {
+            "/api/me" => ("200 OK", "application/json", user(role)),
+            "/api/sections" => ("200 OK", "application/json", SECTIONS.to_owned()),
+            "/api/sections/general/groups" => ("200 OK", "application/json", GROUPS.to_owned()),
+            "/api/topics/11111111-1111-1111-1111-111111111111" => {
+                ("200 OK", "application/json", SUBJECT.to_owned())
+            }
+            "/api/topics/11111111-1111-1111-1111-111111111111/comments" => {
+                ("200 OK", "application/json", REMARKS.to_owned())
+            }
+            "/api/topics/11111111-1111-1111-1111-111111111111/images" => match method {
+                "POST" => ("201 Created", "application/json", IMAGE.to_owned()),
+                _ => ("200 OK", "application/json", IMAGES.to_owned()),
+            },
+            "/api/topics/11111111-1111-1111-1111-111111111111/images/55555555-5555-5555-5555-555555555555" => {
+                match method {
+                    "DELETE" => ("204 No Content", "application/json", String::new()),
+                    _ => ("200 OK", "image/png", "PNGDATA".to_owned()),
                 }
-                let path = target.split('?').next().unwrap_or("").to_owned();
-                let (status, kind, body) = match path.as_str() {
-                    "/api/me" => ("200 OK", "application/json", user(role)),
-                    "/api/sections" => ("200 OK", "application/json", SECTIONS.to_owned()),
-                    "/api/sections/general/groups" => {
-                        ("200 OK", "application/json", GROUPS.to_owned())
-                    }
-                    "/api/topics/11111111-1111-1111-1111-111111111111" => {
-                        ("200 OK", "application/json", SUBJECT.to_owned())
-                    }
-                    "/api/topics/11111111-1111-1111-1111-111111111111/comments" => {
-                        ("200 OK", "application/json", REMARKS.to_owned())
-                    }
-                    "/api/topics/11111111-1111-1111-1111-111111111111/images" => {
-                        match method.as_str() {
-                            "POST" => ("201 Created", "application/json", IMAGE.to_owned()),
-                            _ => ("200 OK", "application/json", IMAGES.to_owned()),
-                        }
-                    }
-                    "/api/topics/11111111-1111-1111-1111-111111111111/images/55555555-5555-5555-5555-555555555555" => {
-                        match method.as_str() {
-                            "DELETE" => ("204 No Content", "application/json", String::new()),
-                            _ => ("200 OK", "image/png", "PNGDATA".to_owned()),
-                        }
-                    }
-                    _ if path.starts_with("/api/topics/11111111-1111-1111-1111-111111111111/") => {
-                        match reason {
-                            "200 OK" => ("200 OK", "application/json", SUBJECT.to_owned()),
-                            _ => (reason, "application/json", REFUSED.to_owned()),
-                        }
-                    }
+            }
+            _ if path.starts_with("/api/topics/11111111-1111-1111-1111-111111111111/") => {
+                match reason {
+                    "200 OK" => ("200 OK", "application/json", SUBJECT.to_owned()),
                     _ => (reason, "application/json", REFUSED.to_owned()),
-                };
-                let response = format!(
-                    "HTTP/1.1 {status}\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = socket.write_all(response.as_bytes()).await;
-                let _ = socket.flush().await;
-            });
+                }
+            }
+            _ => (reason, "application/json", REFUSED.to_owned()),
+        };
+        Reply {
+            status,
+            content_type: kind,
+            body,
+            extra: Vec::new(),
         }
-    });
-    (format!("http://{address}"), log)
-}
-
-fn http() -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap()
-}
-
-async fn front(server_url: &str) -> String {
-    let mut vars = BTreeMap::new();
-    vars.insert(config::SERVER_URL.to_owned(), server_url.to_owned());
-    let config = Config::from_vars(&vars);
-    let app = front::App::new(&config).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(async move {
-        let _ = axum::serve(listener, routes::router(app)).await;
-    });
-    format!("http://{address}")
+    }))
+    .await;
+    (stub.base(), stub.log())
 }
 
 async fn get(base: &str, address: &str, session: Option<&str>) -> reqwest::Response {
@@ -291,11 +234,9 @@ async fn pinning_and_unpinning_carry_what_was_asked_for() {
     .await;
     assert_eq!(answer.status(), 303);
     assert!(
-        log.calls()
-            .iter()
-            .any(|call| call == "BODY {\"sticky\":true}"),
+        log.bodies().iter().any(|body| body == "{\"sticky\":true}"),
         "{:?}",
-        log.calls()
+        log.bodies()
     );
     form(
         &base,
@@ -305,11 +246,9 @@ async fn pinning_and_unpinning_carry_what_was_asked_for() {
     )
     .await;
     assert!(
-        log.calls()
-            .iter()
-            .any(|call| call == "BODY {\"sticky\":false}"),
+        log.bodies().iter().any(|body| body == "{\"sticky\":false}"),
         "{:?}",
-        log.calls()
+        log.bodies()
     );
 }
 
@@ -325,11 +264,11 @@ async fn keeping_a_subject_off_the_front_page_is_the_other_way_round() {
     )
     .await;
     assert!(
-        log.calls()
+        log.bodies()
             .iter()
-            .any(|call| call == "BODY {\"off_front\":true}"),
+            .any(|body| body == "{\"off_front\":true}"),
         "{:?}",
-        log.calls()
+        log.bodies()
     );
     assert!(
         log.calls().contains(
@@ -353,11 +292,11 @@ async fn a_score_and_a_group_are_taken_from_the_form() {
     .await;
     assert_eq!(answer.status(), 303);
     assert!(
-        log.calls()
+        log.bodies()
             .iter()
-            .any(|call| call.contains("\"postscore\":-2")),
+            .any(|body| body.contains("\"postscore\":-2")),
         "{:?}",
-        log.calls()
+        log.bodies()
     );
     form(
         &base,
@@ -367,11 +306,11 @@ async fn a_score_and_a_group_are_taken_from_the_form() {
     )
     .await;
     assert!(
-        log.calls()
+        log.bodies()
             .iter()
-            .any(|call| call.contains("\"group\":\"team\"")),
+            .any(|body| body.contains("\"group\":\"team\"")),
         "{:?}",
-        log.calls()
+        log.bodies()
     );
 }
 

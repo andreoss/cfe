@@ -13,4 +13,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 reqwest = { workspace = true, features = ["rustls-tls", "multipart"], default-features = false }
+stub = { path = "../stub" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util"] }
