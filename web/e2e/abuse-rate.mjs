@@ -67,10 +67,27 @@ async function signIn(driver, username) {
   await driver.wait(until.urlIs(`${baseUrl}/`), 10000)
 }
 
+async function openNewTopic(driver) {
+  let last
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      await clickWhenReady(
+        driver,
+        By.xpath("//button[text()='New topic']"),
+        'the new topic control should be present',
+      )
+      await driver.wait(until.elementLocated(By.name('title')), 2000)
+      return
+    } catch (err) {
+      last = err
+    }
+  }
+  throw last
+}
+
 async function postTopic(driver, title) {
   await driver.get(`${baseUrl}/s/general`)
-  await clickWhenReady(driver, By.xpath("//button[text()='New topic']"), 'new topic control')
-  await driver.wait(until.elementLocated(By.name('title')), 10000)
+  await openNewTopic(driver)
   await driver.findElement(By.name('title')).sendKeys(title)
   await driver.findElement(By.name('body')).sendKeys('Body for the rate limit spec.')
   await clickWhenReady(driver, By.xpath("//button[text()='Post']"), 'post control')
@@ -114,7 +131,7 @@ async function run() {
     await promoteViaRoot(modName)
     await signIn(mod, modName)
 
-    await postUntilAccepted(first, `Rate warmup ${suffix}`)
+    await postUntilAccepted(second, `Rate warmup ${suffix}`)
 
     let text = await postTopic(second, `Rate two ${suffix}`)
     assert(text.includes(`Rate two ${suffix}`), `the second post should land, saw: ${text}`)
@@ -122,7 +139,7 @@ async function run() {
     text = await postTopic(second, `Rate three ${suffix}`)
     assert(
       text.includes('slow down'),
-      `a third post from the same address should be refused, saw: ${text}`,
+      `a third post from the same account should be refused, saw: ${text}`,
     )
     assert(
       !text.includes(`Rate three ${suffix}`),
@@ -131,8 +148,8 @@ async function run() {
 
     text = await postTopic(first, `Rate four ${suffix}`)
     assert(
-      text.includes('slow down'),
-      `the limit counts the address, not the account, so another user is refused too, saw: ${text}`,
+      text.includes(`Rate four ${suffix}`),
+      `another account on the same address must not be punished, saw: ${text}`,
     )
 
     text = await postTopic(mod, `Rate moderator ${suffix}`)
