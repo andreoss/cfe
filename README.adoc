@@ -1,61 +1,53 @@
 = Community Forum Engine
 
-A community forum engine: sections, tagged and threaded topics,
-moderation, reputation, and abuse defence.
+Community forum: sections, tagged and threaded topics, moderation,
+reputation, abuse defence.
 
 == Layout
 
-- `server/` -- the service workspace:
-  * `domain` -- pure types, invariants, typed IDs
-  * `app` -- use cases and repository ports
-  * `server` -- HTTP API and per-vendor adapters
-  * `client` -- HTTP client of that API
+- `server/` -- service workspace:
+  * `domain` -- pure types, invariants, typed ids
+  * `app` -- use cases, repository ports
+  * `server` -- HTTP API, per-vendor adapters
+  * `client` -- HTTP client of the API
   * `front` -- html-only presentation service
 - `bdd/` -- end-to-end suites
 
 == Architecture
 
-Hexagonal: the domain is dependency-free, use cases speak to repository
-ports, and adapters implement those ports per storage vendor. Three
-vendors are implemented -- an embedded file store, which is the default,
-and two database servers -- and the one to use is chosen at startup from
-the scheme of `DATABASE_URL`. SQL is written per vendor; migrations
-apply on startup.
+Hexagonal. The domain has no dependencies, use cases use repository
+ports, adapters implement them per storage vendor: an embedded file
+store (default) and two database servers. The vendor is chosen at
+startup from the scheme of `DATABASE_URL`. SQL is per vendor; migrations
+run on startup.
 
-Presentation is a separate service, `front`: server-rendered HTML with
-no scripting at all, reading the API over HTTP. It holds no
-data and no rules of its own.
+`front` is a separate service: server-rendered HTML, no scripting,
+reads the API over HTTP, holds no data or rules.
 
 == Run
 
-. Leave `DATABASE_URL` unset for a local run on the embedded store
-  (`forum.db` in the working directory), or set it to a URL whose scheme
-  names the vendor you want.
-. `cd server && cargo run -p server` -- binds to `BIND_ADDR`
+. Leave `DATABASE_URL` unset for the embedded store (`forum.db` in the
+  working directory), or set a URL whose scheme names the vendor.
+. `cd server && cargo run -p server` -- binds `BIND_ADDR`
   (default `127.0.0.1:8080`).
 . `cd server && SERVER_URL=http://127.0.0.1:8080 cargo run -p front`
-  -- the html-only presentation service, binds to `BIND_ADDR`
-  (default `127.0.0.1:8081`). `THEME` picks the default theme:
-  `light` or `dark`.
+  -- binds `BIND_ADDR` (default `127.0.0.1:8081`). `THEME` sets the
+  default theme: `light` or `dark`.
 
 Behaviour knobs (`RATE_LIMIT_*`, `SLOW_MODE_*`, `CHALLENGE_*`,
-`INVITATION_REQUIRED`, ...) are configuration with defaults, settable
-without a rebuild.
+`INVITATION_REQUIRED`, ...) have defaults and need no rebuild.
 
-Set `ANONYMOUS_ENABLE` on both services to let a reader write a subject
-or a remark without signing in. The api keeps one reserved account for
-them all, named by `ANONYMOUS_USERNAME` (`anonymous` by default), and
-everything tied to an account -- editing, moderation, settings and the
-personal lists -- still asks for one.
+`ANONYMOUS_ENABLE`, set on both services, lets a reader post a subject
+or remark without signing in, under the reserved account
+`ANONYMOUS_USERNAME` (default `anonymous`). Editing, moderation,
+settings and personal lists still need an account.
 
 == Test
 
-- `cd server && cargo test` -- domain, app, adapter, client and front
-  tests
+- `cd server && cargo test` -- all crates
 - `cd server && ./check-coverage.sh` -- coverage floor
-- `cd server && ./vendor-check.sh` -- runs the board on each storage
-  vendor and checks `front` behind it
-- `cd bdd && npm test` -- end-to-end suite against a running API
+- `cd server && ./vendor-check.sh` -- board on each vendor, `front` behind it
+- `cd bdd && npm test` -- end-to-end, against a running API
 
 == License
 
