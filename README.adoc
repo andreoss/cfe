@@ -1,53 +1,19 @@
 = Community Forum Engine
 
-Community forum: sections, tagged and threaded topics, moderation,
-reputation, abuse defence.
+A community forum: sections, threaded topics, tags, moderation and
+reputation.
 
-== Layout
-
-- `server/` -- service workspace:
-  * `domain` -- pure types, invariants, typed ids
-  * `app` -- use cases, repository ports
-  * `server` -- HTTP API, per-vendor adapters
-  * `client` -- HTTP client of the API
-  * `front` -- html-only presentation service
-- `bdd/` -- end-to-end suites
-
-== Architecture
-
-Hexagonal. The domain has no dependencies, use cases use repository
-ports, adapters implement them per storage vendor: an embedded file
-store (default) and two database servers. The vendor is chosen at
-startup from the scheme of `DATABASE_URL`. SQL is per vendor; migrations
-run on startup.
-
-`front` is a separate service: server-rendered HTML, no scripting,
-reads the API over HTTP, holds no data or rules.
+The web front is plain HTML with no scripting and comes in a light and a
+dark theme.
 
 == Run
 
-. Leave `DATABASE_URL` unset for the embedded store (`forum.db` in the
-  working directory), or set a URL whose scheme names the vendor.
-. `cd server && cargo run -p server` -- binds `BIND_ADDR`
-  (default `127.0.0.1:8080`).
+. `cd server && cargo run -p server`
 . `cd server && SERVER_URL=http://127.0.0.1:8080 cargo run -p front`
-  -- binds `BIND_ADDR` (default `127.0.0.1:8081`). `THEME` sets the
-  default theme: `light` or `dark`.
-
-Behaviour knobs (`RATE_LIMIT_*`, `SLOW_MODE_*`, `CHALLENGE_*`,
-`INVITATION_REQUIRED`, ...) have defaults and need no rebuild.
-
-`ANONYMOUS_ENABLE`, set on both services, lets a reader post a subject
-or remark without signing in, under the reserved account
-`ANONYMOUS_USERNAME` (default `anonymous`). Editing, moderation,
-settings and personal lists still need an account.
 
 == Test
 
-- `cd server && cargo test` -- all crates
-- `cd server && ./check-coverage.sh` -- coverage floor
-- `cd server && ./vendor-check.sh` -- board on each vendor, `front` behind it
-- `cd bdd && npm test` -- end-to-end, against a running API
+`cd server && cargo test`
 
 == License
 
